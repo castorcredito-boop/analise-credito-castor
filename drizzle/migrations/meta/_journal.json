@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1792516995629,
+      "tag": "0000_schema_credito",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1792521485242,
+      "tag": "0001_prioridade_cliente_checklist_duplo",
+      "breakpoints": true
+    }
+  ]
+}
