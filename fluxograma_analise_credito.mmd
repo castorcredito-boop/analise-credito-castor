@@ -1,0 +1,32 @@
+flowchart TD
+    A[Analista faz login] --> B[Quadro de pedidos]
+    B --> C[Novo pedido: codigo, CNPJ, razao social, tipo Normal/Moderado/Urgente, valor, vendedor]
+    C --> D[Banco cria 6 itens do checklist automaticamente]
+    D --> E[Cartao em Entrada / Triagem - cor conforme tipo]
+    E --> F[Abrir pedido]
+    F --> G{Vendedor ja enviou tudo?}
+    G -- Nao --> H[Cobrar vendedor]
+    H --> I[E-mail: Codigo - Razao social, pede SO itens nao recebidos]
+    I --> J[Registro em emails_log]
+    J --> K[Vendedor envia itens]
+    K --> L[Analista marca Recebido na coluna Vendedor]
+    L --> G
+    G -- Sim --> M[Analista levanta e confere cada item]
+    M --> N[Referencias e Banco: liga ou envia e-mail e clica OK]
+    M --> O[Documentos, NFs, Fianca, Parecer: confere e clica Validar]
+    N --> P{Todos validados?}
+    O --> P
+    P -- Nao --> M
+    P -- Sim --> Q{Decisao}
+    Q -- Precisa de alcada --> R[Analisando / Gerencia-Direcao]
+    R --> Q
+    Q -- Aprovar --> S[Liberar credito]
+    S --> T[Banco confere checklist validado]
+    T --> U[Coluna Liberado]
+    Q -- Recusar --> V[Preencher motivo minimo 10 caracteres]
+    V --> W[Negar credito]
+    W --> X[Banco confere motivo]
+    X --> Y[Coluna Negado + e-mail de negativa ao vendedor]
+    F --> Z[Observacao e contraproposta - Salvar]
+    U --> H2[historico_status registra quem e quando]
+    Y --> H2
