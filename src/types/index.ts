@@ -5,9 +5,7 @@ export type Prioridade = "normal" | "moderado" | "urgente";
 export interface Vendedor { id: string; nome: string; email: string }
 export interface ChecklistItem {
   id: string; pedido_id: string; item: string; obrigatorio: boolean;
-  /** Vendedor enviou o item */
   recebido: boolean; recebido_em?: string | null;
-  /** Analista conferiu/validou o item no processo */
   validado: boolean; validado_em?: string | null;
   ordem?: number; cobrado_em: string | null; status?: string;
 }
@@ -41,7 +39,6 @@ export const PRIORIDADES: { value: Prioridade; label: string }[] = [
   { value: "moderado", label: "Moderado" },
   { value: "urgente", label: "Urgente" },
 ];
-/** Itens que o vendedor envia e a analista valida, na ordem de exibição. */
 export const ITENS_CHECKLIST = [
   "Referências comerciais",
   "Banco",
