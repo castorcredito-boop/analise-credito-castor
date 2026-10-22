@@ -1,23 +1,71 @@
 import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
-import { AlertTriangle, Check, Loader2, Mail, MapPin } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  AlertTriangle,
+  Check,
+  Loader2,
+  Mail,
+  MapPin,
+  Trash2,
+} from "lucide-react";
+import { useIsAdmin } from "@/hooks/useIsAdmin";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { supabase } from "@/integrations/supabase/client";
 import { enviarCobranca, enviarNegativa } from "@/lib/email.functions";
-import { brl, checklistCompleto, COOLDOWN_MS, itensACobrar, itensAtuais, motivoValido } from "@/lib/rules";
+import {
+  brl,
+  checklistCompleto,
+  COOLDOWN_MS,
+  itensACobrar,
+  itensAtuais,
+  motivoValido,
+} from "@/lib/rules";
 import { cn } from "@/lib/utils";
-import { COLUMNS, PRIORIDADES, RESPONSAVEIS, STATUS_LABEL, type ChecklistItem, type Pedido, type Prioridade, type Status } from "@/types";
+import {
+  COLUMNS,
+  PRIORIDADES,
+  RESPONSAVEIS,
+  STATUS_LABEL,
+  type ChecklistItem,
+  type Pedido,
+  type Prioridade,
+  type Status,
+} from "@/types";
 
 const cooldowns = new Map<string, number>();
-/** Itens que a analista levanta por conta própria (liga/manda e-mail) — botão "OK". Os demais ela confere — botão "Validar". */
+
 const LEVANTAMENTO = new Set(["Referências comerciais", "Banco"]);
 
-export function PedidoModal({ pedido, onClose, userEmail, patchLocal, moverStatus }: {
-  pedido: Pedido | null; onClose: () => void; userEmail: string;
+export function PedidoModal({
+  pedido,
+  onClose,
+  userEmail,
+  patchLocal,
+  moverStatus,
+}: {
+  pedido: Pedido | null;
+  onClose: () => void;
+  userEmail: string;
   patchLocal: (id: string, p: Partial<Pedido>) => void;
-  moverStatus: (p: Pedido, s: Status, email: string, extra?: Partial<Pedido>) => Promise<boolean>;
+  moverStatus: (
+    p: Pedido,
+    s: Status,
+    email: string,
+    extra?: Partial<Pedido>,
+  ) => Promise<boolean>;
 }) {
+  const isAdmin = useIsAdmin();
   const [motivo, setMotivo] = useState("");
   const [contra, setContra] = useState("");
   const [obs, setObs] = useState("");
@@ -27,14 +75,23 @@ export function PedidoModal({ pedido, onClose, userEmail, patchLocal, moverStatu
   const [now, setNow] = useState(Date.now());
 
   const pid = pedido?.id;
+
   useEffect(() => {
     if (!pedido) return;
-    setMotivo(pedido.motivo_recusa ?? ""); setContra(pedido.historico_contraproposta ?? ""); setObs(pedido.observacao ?? ""); setMotivoErr("");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
+    setMotivo(pedido.motivo_recusa ?? "");
+    setContra(pedido.historico_contraproposta ?? "");
+    setObs(pedido.observacao ?? "");
+    setMotivoErr("");
   }, [pid]);
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   if (!pedido) return null;
+
   const p = pedido;
   const itens = itensAtuais(p.checklist);
   const aCobrar = itensACobrar(p.checklist);
@@ -42,126 +99,337 @@ export function PedidoModal({ pedido, onClose, userEmail, patchLocal, moverStatu
   const coolLeft = Math.max(0, (cooldowns.get(p.id) ?? 0) - now);
   const idx = COLUMNS.findIndex((c) => c.id === p.status_pipeline);
 
-  async function setItem(c: ChecklistItem, patch: Partial<Pick<ChecklistItem, "recebido" | "validado">>) {
+  async function setItem(
+    c: ChecklistItem,
+    patch: Partial<Pick<ChecklistItem, "recebido" | "validado">>,
+  ) {
     setSavingItem(c.id);
-    const { error } = await supabase.from("checklist").update(patch).eq("id", c.id);
+
+    const { error } = await supabase
+      .from("checklist")
+      .update(patch)
+      .eq("id", c.id);
+
     setSavingItem(null);
-    if (error) { toast.error("Erro ao conectar. Tente novamente."); return; }
-    patchLocal(p.id, { checklist: p.checklist.map((x) => (x.id === c.id ? { ...x, ...patch } : x)) });
+
+    if (error) {
+      toast.error("Erro ao conectar. Tente novamente.");
+      return;
+    }
+
+    patchLocal(p.id, {
+      checklist: p.checklist.map((x) =>
+        x.id === c.id ? { ...x, ...patch } : x,
+      ),
+    });
   }
 
   async function cobrar() {
     setSending(true);
+
     try {
       const r = await enviarCobranca({ data: { pedidoId: p.id } });
-      cooldowns.set(p.id, Date.now() + COOLDOWN_MS); setNow(Date.now());
-      if (r.status === "falhou") toast.error("Falha ao enviar o e-mail");
-      else if (r.status === "nao_configurado") toast("E-mail não configurado — cobrança registrada sem envio", { icon: "⚠️" });
-      else if (r.status === "ok") toast.success("Vendedor já enviou todos os itens");
-      else toast.success(`Cobrança enviada para ${r.email}`);
-    } catch { toast.error("Erro ao conectar. Tente novamente."); }
+
+      cooldowns.set(p.id, Date.now() + COOLDOWN_MS);
+      setNow(Date.now());
+
+      if (r.status === "falhou") {
+        toast.error("Falha ao enviar o e-mail");
+      } else if (r.status === "nao_configurado") {
+        toast("E-mail não configurado — cobrança registrada sem envio", {
+          icon: "⚠️",
+        });
+      } else if (r.status === "ok") {
+        toast.success("Vendedor já enviou todos os itens");
+      } else {
+        toast.success(`Cobrança enviada para ${r.email}`);
+      }
+    } catch {
+      toast.error("Erro ao conectar. Tente novamente.");
+    }
+
     setSending(false);
   }
 
   async function salvar() {
-    const patch = { motivo_recusa: motivo || null, historico_contraproposta: contra || null, observacao: obs || null };
-    const { error } = await supabase.from("pedidos").update(patch).eq("id", p.id);
-    if (error) { toast.error("Erro ao conectar. Tente novamente."); return; }
+    const patch = {
+      motivo_recusa: motivo || null,
+      historico_contraproposta: contra || null,
+      observacao: obs || null,
+    };
+
+    const { error } = await supabase
+      .from("pedidos")
+      .update(patch)
+      .eq("id", p.id);
+
+    if (error) {
+      toast.error("Erro ao conectar. Tente novamente.");
+      return;
+    }
+
     patchLocal(p.id, patch);
     toast.success("Salvo");
   }
 
   async function negar() {
-    if (!motivoValido(motivo)) { setMotivoErr("Preencha o motivo antes de negar"); return; }
+    if (!motivoValido(motivo)) {
+      setMotivoErr("Preencha o motivo antes de negar");
+      return;
+    }
+
     setMotivoErr("");
-    const ok = await moverStatus(p, "negado", userEmail, { motivo_recusa: motivo, historico_contraproposta: contra || null, observacao: obs || null });
+
+    const ok = await moverStatus(p, "negado", userEmail, {
+      motivo_recusa: motivo,
+      historico_contraproposta: contra || null,
+      observacao: obs || null,
+    });
+
     if (!ok) return;
+
     try {
       const r = await enviarNegativa({ data: { pedidoId: p.id } });
-      if (r.status === "enviado") toast.success(`Negativa enviada para ${r.email}`);
-      else toast(r.status === "nao_configurado" ? "Pedido negado — e-mail não configurado" : "Pedido negado — falha ao enviar e-mail", { icon: "⚠️" });
-    } catch { toast.error("Pedido negado, mas o e-mail falhou"); }
+
+      if (r.status === "enviado") {
+        toast.success(`Negativa enviada para ${r.email}`);
+      } else {
+        toast(
+          r.status === "nao_configurado"
+            ? "Pedido negado — e-mail não configurado"
+            : "Pedido negado — falha ao enviar e-mail",
+          { icon: "⚠️" },
+        );
+      }
+    } catch {
+      toast.error("Pedido negado, mas o e-mail falhou");
+    }
+
+    onClose();
+  }
+
+  async function excluir() {
+    if (!confirm(`Excluir definitivamente o pedido #${p.numero_pedido}?`)) {
+      return;
+    }
+
+    const { error, count } = await supabase
+      .from("pedidos")
+      .delete({ count: "exact" })
+      .eq("id", p.id);
+
+    if (error || !count) {
+      toast.error("Somente o administrador pode excluir cartões");
+      return;
+    }
+
+    toast.success("Pedido excluído");
     onClose();
   }
 
   async function liberar() {
-    if (await moverStatus(p, "liberado", userEmail)) { toast.success("Crédito liberado"); onClose(); }
+    if (await moverStatus(p, "liberado", userEmail)) {
+      toast.success("Crédito liberado");
+      onClose();
+    }
   }
 
-  async function setCampo(patch: Partial<Pick<Pedido, "responsavel" | "prioridade">>) {
-    const { error } = await supabase.from("pedidos").update(patch).eq("id", p.id);
-    if (error) { toast.error("Erro ao conectar. Tente novamente."); return; }
+  async function setCampo(
+    patch: Partial<Pick<Pedido, "responsavel" | "prioridade">>,
+  ) {
+    const { error } = await supabase
+      .from("pedidos")
+      .update(patch)
+      .eq("id", p.id);
+
+    if (error) {
+      toast.error("Erro ao conectar. Tente novamente.");
+      return;
+    }
+
     patchLocal(p.id, patch);
   }
 
-  const Info = ({ k, v }: { k: string; v: string }) => <div className="min-w-0"><div className="label-caps">{k}</div><div className="truncate font-medium" title={v}>{v}</div></div>;
-  const chip = (on: boolean, onCls: string) => cn("rounded-full border px-2 py-0.5 text-[11px] font-medium", on ? onCls + " border-transparent" : "text-muted-foreground hover:bg-accent");
+  const Info = ({ k, v }: { k: string; v: string }) => (
+    <div className="min-w-0">
+      <div className="label-caps">{k}</div>
+      <div className="truncate font-medium" title={v}>
+        {v}
+      </div>
+    </div>
+  );
+
+  const chip = (on: boolean, onCls: string) =>
+    cn(
+      "rounded-full border px-2 py-0.5 text-[11px] font-medium",
+      on
+        ? `${onCls} border-transparent`
+        : "text-muted-foreground hover:bg-accent",
+    );
 
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()}>
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[92vh] max-w-[760px] overflow-y-auto rounded-xl p-0 shadow-xl sm:max-w-[760px]">
-        <DialogHeader className={cn("border-b px-5 py-3", p.prioridade === "urgente" && "bg-danger-soft", p.prioridade === "moderado" && "bg-warning-soft")}>
+        <DialogHeader
+          className={cn(
+            "border-b px-5 py-3",
+            p.prioridade === "urgente" && "bg-danger-soft",
+            p.prioridade === "moderado" && "bg-warning-soft",
+          )}
+        >
           <DialogTitle className="flex flex-wrap items-center gap-2">
             Pedido #{p.numero_pedido}
-            <span className="text-sm font-normal text-muted-foreground">{STATUS_LABEL[p.status_pipeline]}</span>
-            {p.prioridade !== "normal" && <span className="flex items-center gap-1 text-xs font-bold uppercase text-destructive"><AlertTriangle className="h-3.5 w-3.5" />{p.prioridade}</span>}
+            <span className="text-sm font-normal text-muted-foreground">
+              {STATUS_LABEL[p.status_pipeline]}
+            </span>
+            {p.prioridade !== "normal" && (
+              <span className="flex items-center gap-1 text-xs font-bold uppercase text-destructive">
+                <AlertTriangle className="h-3.5 w-3.5" />
+                {p.prioridade}
+              </span>
+            )}
           </DialogTitle>
         </DialogHeader>
+
         <div className="grid md:grid-cols-2 md:divide-x">
           <div className="space-y-4 p-5">
             <section className="space-y-3">
               <h3 className="text-sm font-semibold">Dados do pedido</h3>
+
               <div className="grid grid-cols-2 gap-3">
-                <div className="col-span-2"><Info k="Razão social" v={p.razao_social ?? "—"} /></div>
-                <Info k="Código" v={p.codigo_cliente ?? "—"} /><Info k="CNPJ" v={p.cnpj ?? "—"} />
-                <Info k="Empresa" v={p.empresa} /><Info k="Operação" v={p.tipo} />
+                <div className="col-span-2">
+                  <Info k="Razão social" v={p.razao_social ?? "—"} />
+                </div>
+                <Info k="Código" v={p.codigo_cliente ?? "—"} />
+                <Info k="CNPJ" v={p.cnpj ?? "—"} />
+                <Info k="Empresa" v={p.empresa} />
+                <Info k="Operação" v={p.tipo} />
                 <Info k="Valor" v={brl(p.valor)} />
-                <div><div className="label-caps mb-0.5">Tipo</div>
-                  <select value={p.prioridade} onChange={(e) => setCampo({ prioridade: e.target.value as Prioridade })} className="w-full rounded-lg border bg-card px-2 py-1 text-sm">
-                    {PRIORIDADES.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
-                  </select></div>
+
+                <div>
+                  <div className="label-caps mb-0.5">Tipo</div>
+                  <select
+                    value={p.prioridade}
+                    onChange={(event) =>
+                      setCampo({
+                        prioridade: event.target.value as Prioridade,
+                      })
+                    }
+                    className="w-full rounded-lg border bg-card px-2 py-1 text-sm"
+                  >
+                    {PRIORIDADES.map((item) => (
+                      <option key={item.value} value={item.value}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
-              <div className="flex items-center gap-1 text-sm"><MapPin className="h-3.5 w-3.5 text-muted-foreground" />{p.cidade}/{p.estado}</div>
-              <div className="flex items-start gap-2 text-sm"><Mail className="mt-0.5 h-3.5 w-3.5 text-muted-foreground" />
-                <div><div className="font-semibold">{p.vendedor?.nome}</div><div className="text-xs text-muted-foreground">{p.vendedor?.email}</div></div></div>
-              <div><div className="label-caps mb-1">Responsável</div>
-                <select value={p.responsavel} onChange={(e) => setCampo({ responsavel: e.target.value as Pedido["responsavel"] })} className="w-full rounded-lg border bg-card px-2 py-1.5 text-sm">
-                  {RESPONSAVEIS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-                </select></div>
+
+              <div className="flex items-center gap-1 text-sm">
+                <MapPin className="h-3.5 w-3.5 text-muted-foreground" />
+                {p.cidade}/{p.estado}
+              </div>
+
+              <div className="flex items-start gap-2 text-sm">
+                <Mail className="mt-0.5 h-3.5 w-3.5 text-muted-foreground" />
+                <div>
+                  <div className="font-semibold">{p.vendedor?.nome}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {p.vendedor?.email}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <div className="label-caps mb-1">Responsável</div>
+                <select
+                  value={p.responsavel}
+                  onChange={(event) =>
+                    setCampo({
+                      responsavel: event.target.value as Pedido["responsavel"],
+                    })
+                  }
+                  className="w-full rounded-lg border bg-card px-2 py-1.5 text-sm"
+                >
+                  {RESPONSAVEIS.map((responsavel) => (
+                    <option key={responsavel.value} value={responsavel.value}>
+                      {responsavel.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </section>
 
             <section className="space-y-1">
               <h3 className="text-sm font-semibold">Checklist</h3>
+
               <div className="grid grid-cols-[1fr_auto_auto] items-center gap-x-3 gap-y-1.5 text-sm">
                 <span />
                 <span className="label-caps text-center">Vendedor</span>
                 <span className="label-caps text-center">Processo</span>
-                {itens.map((c) => (
-                  <div key={c.id} className="contents">
+
+                {itens.map((item) => (
+                  <div key={item.id} className="contents">
                     <span className="flex min-w-0 items-center gap-1">
-                      {savingItem === c.id && <Loader2 className="h-3 w-3 shrink-0 animate-spin" />}
-                      <span className="truncate" title={c.item}>{c.item}</span>
+                      {savingItem === item.id && (
+                        <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
+                      )}
+                      <span className="truncate" title={item.item}>
+                        {item.item}
+                      </span>
                     </span>
-                    <button disabled={savingItem === c.id} onClick={() => setItem(c, { recebido: !c.recebido })}
-                      className={chip(c.recebido, "bg-warning text-primary-foreground")}>
-                      {c.recebido ? "Recebido" : "Não recebido"}
+
+                    <button
+                      disabled={savingItem === item.id}
+                      onClick={() =>
+                        setItem(item, { recebido: !item.recebido })
+                      }
+                      className={chip(
+                        item.recebido,
+                        "bg-warning text-primary-foreground",
+                      )}
+                    >
+                      {item.recebido ? "Recebido" : "Não recebido"}
                     </button>
-                    <button disabled={savingItem === c.id} onClick={() => setItem(c, { validado: !c.validado })}
-                      className={cn(chip(c.validado, "bg-success text-primary-foreground"), "flex items-center gap-1")}>
-                      {c.validado && <Check className="h-3 w-3" />}{LEVANTAMENTO.has(c.item) ? "OK" : "Validar"}
+
+                    <button
+                      disabled={savingItem === item.id}
+                      onClick={() =>
+                        setItem(item, { validado: !item.validado })
+                      }
+                      className={cn(
+                        chip(
+                          item.validado,
+                          "bg-success text-primary-foreground",
+                        ),
+                        "flex items-center gap-1",
+                      )}
+                    >
+                      {item.validado && <Check className="h-3 w-3" />}
+                      {LEVANTAMENTO.has(item.item) ? "OK" : "Validar"}
                     </button>
                   </div>
                 ))}
               </div>
+
               <p className="pt-1 text-[11px] text-muted-foreground">
-                <b>Vendedor:</b> o que ele já mandou. <b>Processo:</b> o que você levantou/conferiu. Só libera com todos validados.
+                <b>Vendedor:</b> o que ele já mandou. <b>Processo:</b> o que
+                você levantou/conferiu. Só libera com todos validados.
               </p>
+
               {aCobrar.length > 0 && (
-                <button disabled={sending || coolLeft > 0} onClick={cobrar}
-                  className="mt-2 flex w-full items-center gap-2 rounded-lg border border-warning bg-warning-soft px-3 py-2 text-left text-sm text-warning-ink disabled:opacity-60">
+                <button
+                  disabled={sending || coolLeft > 0}
+                  onClick={cobrar}
+                  className="mt-2 flex w-full items-center gap-2 rounded-lg border border-warning bg-warning-soft px-3 py-2 text-left text-sm text-warning-ink disabled:opacity-60"
+                >
                   <Mail className="h-4 w-4 shrink-0" />
-                  {sending ? "Enviando..." : coolLeft > 0 ? `Aguarde ${Math.ceil(coolLeft / 1000)}s para cobrar novamente`
-                    : `Cobrar vendedor — solicitar: ${aCobrar.map((c) => c.item).join(", ")}`}
+                  {sending
+                    ? "Enviando..."
+                    : coolLeft > 0
+                      ? `Aguarde ${Math.ceil(coolLeft / 1000)}s para cobrar novamente`
+                      : `Cobrar vendedor — solicitar: ${aCobrar.map((item) => item.item).join(", ")}`}
                 </button>
               )}
             </section>
@@ -170,50 +438,140 @@ export function PedidoModal({ pedido, onClose, userEmail, patchLocal, moverStatu
           <div className="space-y-4 p-5">
             <section>
               <h3 className="mb-2 text-sm font-semibold">Pipeline</h3>
+
               <div className="flex flex-wrap items-center gap-1">
-                {COLUMNS.map((c, i) => {
-                  const final = p.status_pipeline === "liberado" || p.status_pipeline === "negado";
-                  const current = c.id === p.status_pipeline;
-                  const done = !current && (final ? i < 4 : i < idx);
+                {COLUMNS.map((column, index) => {
+                  const final =
+                    p.status_pipeline === "liberado" ||
+                    p.status_pipeline === "negado";
+                  const current = column.id === p.status_pipeline;
+                  const done = !current && (final ? index < 4 : index < idx);
+
                   return (
-                    <span key={c.id} className={cn("rounded-full px-2 py-0.5 text-[10px] font-medium",
-                      current ? "bg-primary text-primary-foreground" : done ? "bg-success-soft text-success-ink" : "bg-muted text-muted-foreground")}>
-                      {c.short}
+                    <span
+                      key={column.id}
+                      className={cn(
+                        "rounded-full px-2 py-0.5 text-[10px] font-medium",
+                        current
+                          ? "bg-primary text-primary-foreground"
+                          : done
+                            ? "bg-success-soft text-success-ink"
+                            : "bg-muted text-muted-foreground",
+                      )}
+                    >
+                      {column.short}
                     </span>
                   );
                 })}
               </div>
+
               {p.status_pipeline === "alcada_1" && (
-                <button onClick={() => moverStatus(p, "alcada_2", userEmail)}
-                  className="mt-3 w-full rounded-lg bg-col-a2 px-3 py-2 text-sm font-medium hover:opacity-90">Enviar para Gerência/Direção</button>
+                <button
+                  onClick={() =>
+                    moverStatus(p, "alcada_2", userEmail)
+                  }
+                  className="mt-3 w-full rounded-lg bg-col-a2 px-3 py-2 text-sm font-medium hover:opacity-90"
+                >
+                  Enviar para Gerência/Direção
+                </button>
               )}
             </section>
 
             <section className="space-y-2">
-              <h3 className="text-sm font-semibold">Motivo / Contraproposta</h3>
+              <h3 className="text-sm font-semibold">
+                Motivo / Contraproposta
+              </h3>
+
               <label className="label-caps block">Motivo de recusa</label>
-              <textarea value={motivo} onChange={(e) => { setMotivo(e.target.value); setMotivoErr(""); }} rows={3}
-                className={cn("w-full rounded-lg border bg-card p-2 text-sm", motivoErr && "border-destructive")} />
-              {motivoErr && <p className="text-xs text-destructive">{motivoErr}</p>}
-              <label className="label-caps block">Histórico / Contraproposta</label>
-              <textarea value={contra} onChange={(e) => setContra(e.target.value)} rows={3} className="w-full rounded-lg border bg-card p-2 text-sm" />
+              <textarea
+                value={motivo}
+                onChange={(event) => {
+                  setMotivo(event.target.value);
+                  setMotivoErr("");
+                }}
+                rows={3}
+                className={cn(
+                  "w-full rounded-lg border bg-card p-2 text-sm",
+                  motivoErr && "border-destructive",
+                )}
+              />
+
+              {motivoErr && (
+                <p className="text-xs text-destructive">{motivoErr}</p>
+              )}
+
+              <label className="label-caps block">
+                Histórico / Contraproposta
+              </label>
+              <textarea
+                value={contra}
+                onChange={(event) => setContra(event.target.value)}
+                rows={3}
+                className="w-full rounded-lg border bg-card p-2 text-sm"
+              />
             </section>
 
             <section className="space-y-2">
               <h3 className="text-sm font-semibold">Observação</h3>
-              <textarea value={obs} onChange={(e) => setObs(e.target.value)} rows={4} placeholder="Anotações internas sobre este pedido…"
-                className="w-full rounded-lg border bg-card p-2 text-sm" />
+              <textarea
+                value={obs}
+                onChange={(event) => setObs(event.target.value)}
+                rows={4}
+                placeholder="Anotações internas sobre este pedido…"
+                className="w-full rounded-lg border bg-card p-2 text-sm"
+              />
             </section>
           </div>
         </div>
+
         <div className="flex flex-wrap justify-between gap-2 border-t px-5 py-3">
-          <button onClick={negar} className="rounded-lg bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground hover:opacity-90">Negar crédito</button>
-          <button onClick={salvar} className="rounded-lg border bg-secondary px-4 py-2 text-sm font-medium hover:bg-accent">Salvar</button>
-          <TooltipProvider><Tooltip><TooltipTrigger asChild>
-            <span tabIndex={0}>
-              <button disabled={!completo} onClick={liberar} className="rounded-lg bg-success px-4 py-2 text-sm font-medium text-primary-foreground disabled:pointer-events-none disabled:opacity-50">Liberar crédito</button>
-            </span>
-          </TooltipTrigger>{!completo && <TooltipContent>Valide todos os itens do checklist</TooltipContent>}</Tooltip></TooltipProvider>
+          <div className="flex gap-2">
+            <button
+              onClick={negar}
+              className="rounded-lg bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground hover:opacity-90"
+            >
+              Negar crédito
+            </button>
+
+            {isAdmin && (
+              <button
+                onClick={excluir}
+                className="flex items-center gap-1 rounded-lg border border-destructive px-3 py-2 text-sm font-medium text-destructive hover:bg-danger-soft"
+              >
+                <Trash2 className="h-4 w-4" />
+                Excluir
+              </button>
+            )}
+          </div>
+
+          <button
+            onClick={salvar}
+            className="rounded-lg border bg-secondary px-4 py-2 text-sm font-medium hover:bg-accent"
+          >
+            Salvar
+          </button>
+
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span tabIndex={0}>
+                  <button
+                    disabled={!completo}
+                    onClick={liberar}
+                    className="rounded-lg bg-success px-4 py-2 text-sm font-medium text-primary-foreground disabled:pointer-events-none disabled:opacity-50"
+                  >
+                    Liberar crédito
+                  </button>
+                </span>
+              </TooltipTrigger>
+
+              {!completo && (
+                <TooltipContent>
+                  Valide todos os itens do checklist
+                </TooltipContent>
+              )}
+            </Tooltip>
+          </TooltipProvider>
         </div>
       </DialogContent>
     </Dialog>
