@@ -1,6 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { LogOut, Search, ShieldCheck, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { VendedoresButton } from "@/components/modals/VendedoresButton";
 
 type TopBarProps = {
   email: string;
