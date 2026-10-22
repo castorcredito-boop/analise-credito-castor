@@ -137,25 +137,31 @@ export function PedidoModal({
       .filter((c) => c.recebido)
       .map((c) => c.item);
 
-   const corpo = [
-  "Boa tarde.",
-  "",
-  `CLIENTE: ${p.razao_social ?? "-"}`,
-  `CNPJ: ${p.cnpj ?? "-"}`,
-  `CÓDIGO DO CLIENTE: ${p.codigo_cliente ?? "-"}`,
-  "",
-  "POR FAVOR ENVIAR PARA O CADASTRO DO CLIENTE NOVO:",
-  "",
-  ...aCobrar.map((c) => `- ${c.item.toUpperCase()};`),
-  "",
-  "OBS: Caso o cliente possua outro CNPJ já cadastrado conosco, informar para coligação.",
-  "",
-  "Se for envio de foto, favor certificar se a imagem está legível.",
-  "",
-  "Caso não envie os documentos neste e-mail, identificar o e-mail enviado com o código do cliente. Caso ainda não tenha código, colocar o CNPJ ou a razão social.",
-  "",
-  "Desde já agradeço.",
-].join("\n");
+    const corpo = [
+      `Olá ${p.vendedor?.nome ?? ""},`,
+      "",
+      "O pedido abaixo está aguardando informações para a análise de crédito.",
+      "",
+      `Código: ${p.codigo_cliente ?? "-"}`,
+      `Razão social: ${p.razao_social ?? "-"}`,
+      `CNPJ: ${p.cnpj ?? "-"}`,
+      `Nº Pedido: ${p.numero_pedido}`,
+      `Valor: ${brl(p.valor)}`,
+      `Cidade/Estado: ${p.cidade}/${p.estado}`,
+      "",
+      "Precisamos que você envie:",
+      ...aCobrar.map((c) => `- ${c.item}`),
+      ...(recebidos.length
+        ? [
+            "",
+            `Já recebidos (não precisa reenviar): ${recebidos.join(", ")}.`,
+          ]
+        : []),
+      "",
+      "Por favor responda este e-mail com os itens acima para que possamos prosseguir com a análise.",
+      "",
+      "Análise de Crédito Castor",
+    ].join("\n");
 
     const assunto = assuntoEmail(
       p.codigo_cliente,
