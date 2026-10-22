@@ -48,6 +48,7 @@ export function TopBar({
       </div>
 
       <div className="flex items-center gap-3 text-sm">
+        <VendedoresButton />
         <span className="hidden text-muted-foreground sm:inline">{email}</span>
 
         <button
@@ -60,7 +61,6 @@ export function TopBar({
           <LogOut className="h-3.5 w-3.5" />
           Sair
         </button>
-        
       </div>
     </header>
   );
