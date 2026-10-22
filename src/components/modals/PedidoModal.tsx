@@ -22,8 +22,9 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { supabase } from "@/integrations/supabase/client";
-import { enviarCobranca, enviarNegativa } from "@/lib/email.functions";
+import { enviarNegativa } from "@/lib/email.functions";
 import {
+  assuntoEmail,
   brl,
   checklistCompleto,
   COOLDOWN_MS,
@@ -86,8 +87,8 @@ export function PedidoModal({
   }, [pid]);
 
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
   }, []);
 
   if (!pedido) return null;
@@ -124,31 +125,66 @@ export function PedidoModal({
     });
   }
 
-  async function cobrar() {
-    setSending(true);
+  function cobrar() {
+    const email = p.vendedor?.email;
 
-    try {
-      const r = await enviarCobranca({ data: { pedidoId: p.id } });
-
-      cooldowns.set(p.id, Date.now() + COOLDOWN_MS);
-      setNow(Date.now());
-
-      if (r.status === "falhou") {
-        toast.error("Falha ao enviar o e-mail");
-      } else if (r.status === "nao_configurado") {
-        toast("E-mail não configurado — cobrança registrada sem envio", {
-          icon: "⚠️",
-        });
-      } else if (r.status === "ok") {
-        toast.success("Vendedor já enviou todos os itens");
-      } else {
-        toast.success(`Cobrança enviada para ${r.email}`);
-      }
-    } catch {
-      toast.error("Erro ao conectar. Tente novamente.");
+    if (!email) {
+      toast.error("Vendedor sem e-mail cadastrado");
+      return;
     }
 
-    setSending(false);
+    const recebidos = itens
+      .filter((c) => c.recebido)
+      .map((c) => c.item);
+
+    const corpo = [
+      `Olá ${p.vendedor?.nome ?? ""},`,
+      "",
+      "O pedido abaixo está aguardando informações para a análise de crédito.",
+      "",
+      `Código: ${p.codigo_cliente ?? "-"}`,
+      `Razão social: ${p.razao_social ?? "-"}`,
+      `CNPJ: ${p.cnpj ?? "-"}`,
+      `Nº Pedido: ${p.numero_pedido}`,
+      `Valor: ${brl(p.valor)}`,
+      `Cidade/Estado: ${p.cidade}/${p.estado}`,
+      "",
+      "Precisamos que você envie:",
+      ...aCobrar.map((c) => `- ${c.item}`),
+      ...(recebidos.length
+        ? [
+            "",
+            `Já recebidos (não precisa reenviar): ${recebidos.join(", ")}.`,
+          ]
+        : []),
+      "",
+      "Por favor responda este e-mail com os itens acima para que possamos prosseguir com a análise.",
+      "",
+      "Análise de Crédito Castor",
+    ].join("\n");
+
+    const assunto = assuntoEmail(
+      p.codigo_cliente,
+      p.razao_social,
+      p.numero_pedido,
+    );
+
+    window.location.href = `mailto:${email}?subject=${encodeURIComponent(
+      assunto,
+    )}&body=${encodeURIComponent(corpo)}`;
+
+    cooldowns.set(p.id, Date.now() + COOLDOWN_MS);
+    setNow(Date.now());
+
+    supabase
+      .from("emails_log")
+      .insert({
+        pedido_id: p.id,
+        tipo_email: "cobranca_checklist",
+        destinatario: email,
+        status_envio: "rascunho_aberto",
+      })
+      .then(() => {});
   }
 
   async function salvar() {
@@ -268,7 +304,7 @@ export function PedidoModal({
     );
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[92vh] max-w-[760px] overflow-y-auto rounded-xl p-0 shadow-xl sm:max-w-[760px]">
         <DialogHeader
           className={cn(
@@ -282,6 +318,7 @@ export function PedidoModal({
             <span className="text-sm font-normal text-muted-foreground">
               {STATUS_LABEL[p.status_pipeline]}
             </span>
+
             {p.prioridade !== "normal" && (
               <span className="flex items-center gap-1 text-xs font-bold uppercase text-destructive">
                 <AlertTriangle className="h-3.5 w-3.5" />
@@ -300,6 +337,7 @@ export function PedidoModal({
                 <div className="col-span-2">
                   <Info k="Razão social" v={p.razao_social ?? "—"} />
                 </div>
+
                 <Info k="Código" v={p.codigo_cliente ?? "—"} />
                 <Info k="CNPJ" v={p.cnpj ?? "—"} />
                 <Info k="Empresa" v={p.empresa} />
@@ -310,16 +348,16 @@ export function PedidoModal({
                   <div className="label-caps mb-0.5">Tipo</div>
                   <select
                     value={p.prioridade}
-                    onChange={(event) =>
+                    onChange={(e) =>
                       setCampo({
-                        prioridade: event.target.value as Prioridade,
+                        prioridade: e.target.value as Prioridade,
                       })
                     }
                     className="w-full rounded-lg border bg-card px-2 py-1 text-sm"
                   >
-                    {PRIORIDADES.map((item) => (
-                      <option key={item.value} value={item.value}>
-                        {item.label}
+                    {PRIORIDADES.map((x) => (
+                      <option key={x.value} value={x.value}>
+                        {x.label}
                       </option>
                     ))}
                   </select>
@@ -345,16 +383,16 @@ export function PedidoModal({
                 <div className="label-caps mb-1">Responsável</div>
                 <select
                   value={p.responsavel}
-                  onChange={(event) =>
+                  onChange={(e) =>
                     setCampo({
-                      responsavel: event.target.value as Pedido["responsavel"],
+                      responsavel: e.target.value as Pedido["responsavel"],
                     })
                   }
                   className="w-full rounded-lg border bg-card px-2 py-1.5 text-sm"
                 >
-                  {RESPONSAVEIS.map((responsavel) => (
-                    <option key={responsavel.value} value={responsavel.value}>
-                      {responsavel.label}
+                  {RESPONSAVEIS.map((r) => (
+                    <option key={r.value} value={r.value}>
+                      {r.label}
                     </option>
                   ))}
                 </select>
@@ -369,45 +407,45 @@ export function PedidoModal({
                 <span className="label-caps text-center">Vendedor</span>
                 <span className="label-caps text-center">Processo</span>
 
-                {itens.map((item) => (
-                  <div key={item.id} className="contents">
+                {itens.map((c) => (
+                  <div key={c.id} className="contents">
                     <span className="flex min-w-0 items-center gap-1">
-                      {savingItem === item.id && (
+                      {savingItem === c.id && (
                         <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
                       )}
-                      <span className="truncate" title={item.item}>
-                        {item.item}
+                      <span className="truncate" title={c.item}>
+                        {c.item}
                       </span>
                     </span>
 
                     <button
-                      disabled={savingItem === item.id}
+                      disabled={savingItem === c.id}
                       onClick={() =>
-                        setItem(item, { recebido: !item.recebido })
+                        setItem(c, { recebido: !c.recebido })
                       }
                       className={chip(
-                        item.recebido,
+                        c.recebido,
                         "bg-warning text-primary-foreground",
                       )}
                     >
-                      {item.recebido ? "Recebido" : "Não recebido"}
+                      {c.recebido ? "Recebido" : "Não recebido"}
                     </button>
 
                     <button
-                      disabled={savingItem === item.id}
+                      disabled={savingItem === c.id}
                       onClick={() =>
-                        setItem(item, { validado: !item.validado })
+                        setItem(c, { validado: !c.validado })
                       }
                       className={cn(
                         chip(
-                          item.validado,
+                          c.validado,
                           "bg-success text-primary-foreground",
                         ),
                         "flex items-center gap-1",
                       )}
                     >
-                      {item.validado && <Check className="h-3 w-3" />}
-                      {LEVANTAMENTO.has(item.item) ? "OK" : "Validar"}
+                      {c.validado && <Check className="h-3 w-3" />}
+                      {LEVANTAMENTO.has(c.item) ? "OK" : "Validar"}
                     </button>
                   </div>
                 ))}
@@ -429,7 +467,7 @@ export function PedidoModal({
                     ? "Enviando..."
                     : coolLeft > 0
                       ? `Aguarde ${Math.ceil(coolLeft / 1000)}s para cobrar novamente`
-                      : `Cobrar vendedor — solicitar: ${aCobrar.map((item) => item.item).join(", ")}`}
+                      : `Cobrar vendedor — solicitar: ${aCobrar.map((c) => c.item).join(", ")}`}
                 </button>
               )}
             </section>
@@ -440,16 +478,16 @@ export function PedidoModal({
               <h3 className="mb-2 text-sm font-semibold">Pipeline</h3>
 
               <div className="flex flex-wrap items-center gap-1">
-                {COLUMNS.map((column, index) => {
+                {COLUMNS.map((c, i) => {
                   const final =
                     p.status_pipeline === "liberado" ||
                     p.status_pipeline === "negado";
-                  const current = column.id === p.status_pipeline;
-                  const done = !current && (final ? index < 4 : index < idx);
+                  const current = c.id === p.status_pipeline;
+                  const done = !current && (final ? i < 4 : i < idx);
 
                   return (
                     <span
-                      key={column.id}
+                      key={c.id}
                       className={cn(
                         "rounded-full px-2 py-0.5 text-[10px] font-medium",
                         current
@@ -459,7 +497,7 @@ export function PedidoModal({
                             : "bg-muted text-muted-foreground",
                       )}
                     >
-                      {column.short}
+                      {c.short}
                     </span>
                   );
                 })}
@@ -485,8 +523,8 @@ export function PedidoModal({
               <label className="label-caps block">Motivo de recusa</label>
               <textarea
                 value={motivo}
-                onChange={(event) => {
-                  setMotivo(event.target.value);
+                onChange={(e) => {
+                  setMotivo(e.target.value);
                   setMotivoErr("");
                 }}
                 rows={3}
@@ -505,7 +543,7 @@ export function PedidoModal({
               </label>
               <textarea
                 value={contra}
-                onChange={(event) => setContra(event.target.value)}
+                onChange={(e) => setContra(e.target.value)}
                 rows={3}
                 className="w-full rounded-lg border bg-card p-2 text-sm"
               />
@@ -515,7 +553,7 @@ export function PedidoModal({
               <h3 className="text-sm font-semibold">Observação</h3>
               <textarea
                 value={obs}
-                onChange={(event) => setObs(event.target.value)}
+                onChange={(e) => setObs(e.target.value)}
                 rows={4}
                 placeholder="Anotações internas sobre este pedido…"
                 className="w-full rounded-lg border bg-card p-2 text-sm"
