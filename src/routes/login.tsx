@@ -28,7 +28,7 @@ function LoginPage() {
       const { error } = await supabase.auth.signInWithPassword({ email, password: senha });
       setBusy(false);
       if (error) { toast.error("Credenciais inválidas"); return; }
-      navigate({ to: "/kanban" });
+      navigate({ to: "/inicio" });
     } else {
       const { error } = await supabase.auth.signUp({ email, password: senha, options: { emailRedirectTo: window.location.origin + "/kanban" } });
       setBusy(false);
