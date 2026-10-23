@@ -49,7 +49,8 @@ const CHAVE_MODO = "kanban:modo";
 
 function KanbanPage() {
   const email = useUserEmail();
-  const { pedidos, vendedores, loading, patchLocal, moverStatus, fetchOne } = usePedidos();
+  const { pedidos, vendedores, loading, patchLocal, moverStatus, fetchOne, recarregarVendedores } =
+    usePedidos();
 
   const [filtro, setFiltro] = useState<Responsavel | "Todos">("Todos");
   const [busca, setBusca] = useState("");
@@ -100,7 +101,12 @@ function KanbanPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <TopBar email={email} busca={busca} onBuscaChange={setBusca} />
+      <TopBar
+        email={email}
+        busca={busca}
+        onBuscaChange={setBusca}
+        onVendedoresChange={recarregarVendedores}
+      />
 
       <StatsRow pedidos={mostrados} />
 
@@ -201,6 +207,8 @@ function KanbanPage() {
         userEmail={email}
         patchLocal={patchLocal}
         moverStatus={moverStatus}
+        vendedores={vendedores}
+        onVendedorCriado={recarregarVendedores}
       />
 
       <NovoPedidoModal
@@ -208,6 +216,7 @@ function KanbanPage() {
         onClose={() => setNovo(false)}
         vendedores={vendedores}
         onCreated={fetchOne}
+        onVendedorCriado={recarregarVendedores}
       />
     </div>
   );

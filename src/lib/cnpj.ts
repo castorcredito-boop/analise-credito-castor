@@ -239,22 +239,145 @@ const chavesTelefone = (e: Empresa) =>
     .map((t) => t.replace(/\D/g, ""))
     .filter((t) => t.length >= 8);
 
-export type CampoComparado = "endereco" | "telefone" | "email" | "socio";
+/** Mesma rua na mesma cidade (sem olhar o número). */
+export function chaveRua(e: Empresa) {
+  if (!e.logradouro || !e.cidade) return "";
+  return `${normalizarTexto(e.logradouro)}|${normalizarTexto(e.cidade)}|${e.uf.toUpperCase()}`;
+}
+
+/** Partículas e sufixos que não contam como sobrenome. */
+const NAO_SOBRENOME = new Set([
+  "DA",
+  "DE",
+  "DO",
+  "DAS",
+  "DOS",
+  "E",
+  "FILHO",
+  "FILHA",
+  "JUNIOR",
+  "JR",
+  "NETO",
+  "NETA",
+  "SOBRINHO",
+  "SEGUNDO",
+  "TERCEIRO",
+]);
+/** Sócio pessoa jurídica (holding, outra empresa): não tem sobrenome. */
+const PJ =
+  /\b(LTDA|S A|SA|EIRELI|ME|EPP|HOLDING|PARTICIPACOES|EMPREENDIMENTOS|COMERCIO|INVESTIMENTOS|AGROPECUARIA|FUNDO|ASSOCIACAO|COOPERATIVA)\b/;
+
+/** Último sobrenome de uma pessoa: "JOÃO DA SILVA FILHO" → "SILVA". */
+export function sobrenome(nome: string) {
+  const n = normalizarTexto(nome);
+  if (!n || PJ.test(n)) return "";
+  const partes = n.split(" ").filter((p) => !NAO_SOBRENOME.has(p) && p.length > 1);
+  return partes.length > 1 ? (partes[partes.length - 1] ?? "") : "";
+}
+
+/** Palavras genéricas de nome de empresa, ignoradas ao comparar nomes. */
+const GENERICAS = new Set([
+  "LTDA",
+  "ME",
+  "EPP",
+  "EIRELI",
+  "SA",
+  "S",
+  "A",
+  "CIA",
+  "COMPANHIA",
+  "E",
+  "DE",
+  "DA",
+  "DO",
+  "DAS",
+  "DOS",
+  "EM",
+  "COMERCIO",
+  "COMERCIAL",
+  "INDUSTRIA",
+  "INDUSTRIAL",
+  "SERVICOS",
+  "PRODUTOS",
+  "DISTRIBUIDORA",
+  "DISTRIBUICAO",
+  "LOJA",
+  "EMPRESA",
+  "FILIAL",
+  "MATRIZ",
+  "UNIPESSOAL",
+  "MICROEMPRESA",
+]);
+
+export function nucleoNome(nome: string) {
+  return normalizarTexto(nome)
+    .split(" ")
+    .filter((p) => !GENERICAS.has(p))
+    .join(" ");
+}
+
+function bigramas(s: string) {
+  const t = s.replace(/ /g, "");
+  const m = new Map<string, number>();
+  for (let i = 0; i < t.length - 1; i++) {
+    const b = t.slice(i, i + 2);
+    m.set(b, (m.get(b) ?? 0) + 1);
+  }
+  return m;
+}
+
+/**
+ * Semelhança entre dois nomes de empresa, de 0 a 1. Usa o maior entre:
+ * letras em comum (coeficiente de Dice) e palavras em comum (pelo menos 2 palavras).
+ */
+export function similaridadeNomes(a: string, b: string) {
+  const x = nucleoNome(a),
+    y = nucleoNome(b);
+  if (!x || !y) return 0;
+  if (x === y) return 1;
+  const bx = bigramas(x),
+    by = bigramas(y);
+  let comum = 0,
+    tx = 0,
+    ty = 0;
+  for (const v of bx.values()) tx += v;
+  for (const v of by.values()) ty += v;
+  for (const [k, v] of bx) comum += Math.min(v, by.get(k) ?? 0);
+  const dice = tx + ty ? (2 * comum) / (tx + ty) : 0;
+  const px = new Set(x.split(" ")),
+    py = new Set(y.split(" "));
+  const iguais = [...px].filter((p) => py.has(p)).length;
+  const palavras = iguais >= 2 ? iguais / Math.min(px.size, py.size) : 0;
+  return Math.max(dice, palavras);
+}
+
+export const LIMITE_SIMILARIDADE = 0.7;
+
+export type CampoComparado =
+  "endereco" | "rua" | "telefone" | "email" | "socio" | "familia" | "nome";
 
 export const NOME_CAMPO: Record<CampoComparado, string> = {
   endereco: "Mesmo endereço",
+  rua: "Mesma rua e cidade",
   telefone: "Mesmo telefone",
   email: "Mesmo e-mail",
   socio: "Mesmo sócio",
+  familia: "Possível grupo familiar",
+  nome: "Nomes parecidos",
 };
 
 export interface Coincidencia {
   campo: CampoComparado;
   valor: string;
   cnpjs: string[];
+  /** Sobrenome, no grupo familiar (para pintar os sócios certos). */
+  chave?: string;
 }
 
-/** Lista o que se repete entre CNPJs diferentes: endereço, telefone, e-mail e sócios. */
+/**
+ * Lista o que se repete entre CNPJs diferentes: endereço, rua, telefone, e-mail, sócios,
+ * sobrenome de sócios (possível grupo familiar) e razão social/nome fantasia parecidos.
+ */
 export function encontrarCoincidencias(empresas: Empresa[]): Coincidencia[] {
   const grupos = new Map<string, { campo: CampoComparado; valor: string; cnpjs: Set<string> }>();
   const add = (campo: CampoComparado, chave: string, valor: string, cnpj: string) => {
@@ -273,9 +396,79 @@ export function encontrarCoincidencias(empresas: Empresa[]): Coincidencia[] {
     for (const s of e.socios) add("socio", normalizarTexto(s.nome), s.nome, e.cnpj);
   }
 
-  return [...grupos.values()]
+  const basicas = [...grupos.values()]
     .filter((g) => g.cnpjs.size > 1)
     .map((g) => ({ campo: g.campo, valor: g.valor, cnpjs: [...g.cnpjs] }));
+
+  // Mesma rua e cidade: só quando há números diferentes (endereço igual já aparece acima).
+  const ruas = new Map<string, { valor: string; empresas: Empresa[] }>();
+  for (const e of empresas) {
+    const k = chaveRua(e);
+    if (!k) continue;
+    const g = ruas.get(k) ?? { valor: `${e.logradouro} - ${e.cidade}/${e.uf}`, empresas: [] };
+    g.empresas.push(e);
+    ruas.set(k, g);
+  }
+  const mesmaRua: Coincidencia[] = [...ruas.values()]
+    .filter(
+      (g) =>
+        new Set(g.empresas.map((e) => e.cnpj)).size > 1 &&
+        new Set(g.empresas.map(chaveEndereco)).size > 1,
+    )
+    .map((g) => ({
+      campo: "rua",
+      valor: g.valor,
+      cnpjs: [...new Set(g.empresas.map((e) => e.cnpj))],
+    }));
+
+  // Possível grupo familiar: sócios de empresas diferentes com o mesmo sobrenome
+  // (se for a mesma pessoa nas duas, já aparece como "Mesmo sócio").
+  const familias = new Map<string, { pessoas: Map<string, string>; cnpjs: Set<string> }>();
+  for (const e of empresas) {
+    for (const s of e.socios) {
+      const sob = sobrenome(s.nome);
+      if (!sob) continue;
+      const g = familias.get(sob) ?? {
+        pessoas: new Map<string, string>(),
+        cnpjs: new Set<string>(),
+      };
+      g.pessoas.set(normalizarTexto(s.nome), s.nome);
+      g.cnpjs.add(e.cnpj);
+      familias.set(sob, g);
+    }
+  }
+  const familia: Coincidencia[] = [...familias.entries()]
+    .filter(([, g]) => g.cnpjs.size > 1 && g.pessoas.size > 1)
+    .map(([sob, g]) => ({
+      campo: "familia",
+      valor: `${sob}: ${[...g.pessoas.values()].join(", ")}`,
+      cnpjs: [...g.cnpjs],
+      chave: sob,
+    }));
+
+  // Razão social ou nome fantasia parecidos, comparando as empresas duas a duas.
+  const nomes: Coincidencia[] = [];
+  for (let i = 0; i < empresas.length; i++) {
+    for (let j = i + 1; j < empresas.length; j++) {
+      const a = empresas[i]!,
+        b = empresas[j]!;
+      if (a.cnpj === b.cnpj) continue;
+      let melhor = { nota: 0, x: "", y: "" };
+      for (const x of [a.razao_social, a.nome_fantasia].filter(Boolean))
+        for (const y of [b.razao_social, b.nome_fantasia].filter(Boolean)) {
+          const nota = similaridadeNomes(x, y);
+          if (nota > melhor.nota) melhor = { nota, x, y };
+        }
+      if (melhor.nota >= LIMITE_SIMILARIDADE)
+        nomes.push({
+          campo: "nome",
+          valor: `"${melhor.x}" e "${melhor.y}", ${Math.round(melhor.nota * 100)}% parecidos`,
+          cnpjs: [a.cnpj, b.cnpj],
+        });
+    }
+  }
+
+  return [...basicas, ...mesmaRua, ...familia, ...nomes];
 }
 
 /** Empresa aberta há menos de 1 ano. */

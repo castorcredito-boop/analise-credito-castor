@@ -7,7 +7,7 @@ export const brl = (v: number) =>
 export const itensAtuais = (items: ChecklistItem[]) =>
   ITENS_CHECKLIST.map((n) => items.find((i) => i.item === n)).filter((i): i is ChecklistItem => !!i);
 
-/** Liberar exige todos os obrigatórios VALIDADOS pela analista. */
+/** Todos os obrigatórios VALIDADOS pela analista (informativo: não impede liberar). */
 export const checklistCompleto = (items: ChecklistItem[]) =>
   items.filter((i) => i.obrigatorio).every((i) => i.validado);
 
@@ -21,14 +21,17 @@ export const motivoValido = (m: string | null | undefined) => (m ?? "").trim().l
 export const assuntoEmail = (codigo: string | null | undefined, razao: string | null | undefined, numero: string) =>
   codigo || razao ? `Codigo: ${codigo || "-"} - Razão social: ${razao || "-"}` : `Pedido ${numero}`;
 
-/** Returns an error message if moving to `destino` is not allowed, otherwise null. */
+/** Returns an error message if moving to `destino` is not allowed, otherwise null.
+ *  Liberar não exige o checklist completo; negar exige o motivo. */
 export function validarMovimento(
   destino: Status,
-  pedido: { motivo_recusa: string | null; checklist: ChecklistItem[] },
+  pedido: { motivo_recusa: string | null },
 ): string | null {
   if (destino === "negado" && !motivoValido(pedido.motivo_recusa)) return "Preencha o motivo antes de negar";
-  if (destino === "liberado" && !checklistCompleto(pedido.checklist)) return "Checklist incompleto";
   return null;
 }
+
+/** Liberado ou negado: dados e checklist ficam bloqueados (volte o cartão de coluna para corrigir). */
+export const pedidoBloqueado = (status: Status) => status === "liberado" || status === "negado";
 
 export const COOLDOWN_MS = 60_000;

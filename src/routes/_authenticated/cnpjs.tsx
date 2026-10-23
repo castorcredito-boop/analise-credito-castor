@@ -15,6 +15,7 @@ import {
   formatarCnpj,
   limparCnpj,
   normalizarTexto,
+  sobrenome,
   type CampoComparado,
   type Empresa,
 } from "@/lib/cnpj";
@@ -45,35 +46,36 @@ type Linha = { cnpj: string; status: "aguardando" | "ok" | "nao_encontrado"; emp
 
 const brl = (v: number | null) =>
   v == null ? "" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-const simNao = (v: boolean | null) => (v == null ? "" : v ? "S" : "N");
 const data = (v: string | null) => (v ? dataBR(v.slice(0, 10)) : "");
 
 const COLUNAS: {
   titulo: string;
   valor: (e: Empresa) => string;
-  campo?: CampoComparado;
+  /** Coincidências que pintam a célula, em ordem de prioridade. */
+  campos?: CampoComparado[];
   largo?: boolean;
 }[] = [
-  { titulo: "Razão social", valor: (e) => e.razao_social, largo: true },
-  { titulo: "Nome fantasia", valor: (e) => e.nome_fantasia },
+  { titulo: "Razão social", valor: (e) => e.razao_social, campos: ["nome"], largo: true },
+  { titulo: "Nome fantasia", valor: (e) => e.nome_fantasia, campos: ["nome"] },
   { titulo: "Situação", valor: (e) => e.situacao },
   { titulo: "Data da situação", valor: (e) => data(e.data_situacao) },
   { titulo: "Fundação", valor: (e) => data(e.fundacao) },
-  { titulo: "Endereço", valor: (e) => e.logradouro, campo: "endereco", largo: true },
-  { titulo: "Nº", valor: (e) => e.numero, campo: "endereco" },
+  {
+    titulo: "Endereço",
+    valor: (e) => e.logradouro,
+    campos: ["endereco", "rua"],
+    largo: true,
+  },
+  { titulo: "Nº", valor: (e) => e.numero, campos: ["endereco"] },
   { titulo: "Bairro", valor: (e) => e.bairro },
-  { titulo: "Cidade", valor: (e) => e.cidade, campo: "endereco" },
+  { titulo: "Cidade", valor: (e) => e.cidade, campos: ["endereco", "rua"] },
   { titulo: "UF", valor: (e) => e.uf },
   { titulo: "CEP", valor: (e) => e.cep },
-  { titulo: "Telefone", valor: (e) => e.telefone, campo: "telefone" },
-  { titulo: "E-mail", valor: (e) => e.email, campo: "email" },
+  { titulo: "Telefone", valor: (e) => e.telefone, campos: ["telefone"] },
+  { titulo: "E-mail", valor: (e) => e.email, campos: ["email"] },
   { titulo: "Capital social", valor: (e) => brl(e.capital_social) },
-  { titulo: "Simples", valor: (e) => simNao(e.simples) },
-  { titulo: "MEI", valor: (e) => simNao(e.mei) },
-  { titulo: "Natureza jurídica", valor: (e) => e.natureza_juridica },
   { titulo: "Porte", valor: (e) => e.porte },
   { titulo: "CNAE principal", valor: (e) => e.cnae_principal, largo: true },
-  { titulo: "CNAEs secundários", valor: (e) => e.cnaes_secundarios.join("\n"), largo: true },
 ];
 
 function CnpjsPage() {
@@ -126,7 +128,11 @@ function CnpjsPage() {
     coincidencias.forEach((c, i) => {
       for (const cnpj of c.cnpjs) {
         const k =
-          c.campo === "socio" ? `${cnpj}:socio:${normalizarTexto(c.valor)}` : `${cnpj}:${c.campo}`;
+          c.campo === "socio"
+            ? `${cnpj}:socio:${normalizarTexto(c.valor)}`
+            : c.campo === "familia"
+              ? `${cnpj}:familia:${c.chave}`
+              : `${cnpj}:${c.campo}`;
         if (!m.has(k)) m.set(k, CORES[i % CORES.length] ?? "");
       }
     });
@@ -211,28 +217,6 @@ function CnpjsPage() {
           </div>
         </section>
 
-        {empresas.length > 1 && (
-          <section className="rounded-xl border bg-card p-4">
-            <h2 className="mb-2 font-semibold">Coincidências encontradas</h2>
-            {coincidencias.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                Nenhum endereço, telefone, e-mail ou sócio em comum entre as empresas consultadas.
-              </p>
-            ) : (
-              <ul className="grid gap-1.5 text-sm">
-                {coincidencias.map((c, i) => (
-                  <li
-                    key={`${c.campo}:${c.valor}`}
-                    className={cn("rounded-md px-2 py-1", CORES[i % CORES.length])}
-                  >
-                    <b>{NOME_CAMPO[c.campo]}</b> ({c.valor}): {c.cnpjs.map(nomeDe).join(", ")}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        )}
-
         {linhas.length > 0 && (
           <section className="overflow-x-auto rounded-xl border bg-card">
             <table className="w-max min-w-full text-xs">
@@ -273,9 +257,10 @@ function CnpjsPage() {
                               className={cn(
                                 "whitespace-pre-line px-2 py-1.5",
                                 c.largo ? "min-w-48 max-w-72" : "whitespace-nowrap",
-                                c.campo &&
-                                  (c.campo !== "endereco" || chaveEndereco(e)) &&
-                                  cores.get(`${e.cnpj}:${c.campo}`),
+                                (c.campos ?? [])
+                                  .filter((k) => k !== "endereco" || chaveEndereco(e))
+                                  .map((k) => cores.get(`${e.cnpj}:${k}`))
+                                  .find(Boolean),
                                 c.titulo === "Situação" &&
                                   e.situacao.toUpperCase() !== "ATIVA" &&
                                   "font-semibold text-destructive",
@@ -296,7 +281,8 @@ function CnpjsPage() {
                                 key={s.nome}
                                 className={cn(
                                   "rounded px-1",
-                                  cores.get(`${e.cnpj}:socio:${normalizarTexto(s.nome)}`),
+                                  cores.get(`${e.cnpj}:socio:${normalizarTexto(s.nome)}`) ??
+                                    cores.get(`${e.cnpj}:familia:${sobrenome(s.nome)}`),
                                 )}
                               >
                                 {s.nome}{" "}
@@ -314,10 +300,33 @@ function CnpjsPage() {
           </section>
         )}
 
+        {empresas.length > 1 && (
+          <section className="rounded-xl border bg-card p-4">
+            <h2 className="mb-2 font-semibold">Coincidências encontradas</h2>
+            {coincidencias.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Nenhum endereço, rua, telefone, e-mail, sócio, sobrenome ou nome parecido em comum
+                entre as empresas consultadas.
+              </p>
+            ) : (
+              <ul className="grid gap-1.5 text-sm">
+                {coincidencias.map((c, i) => (
+                  <li
+                    key={`${c.campo}:${c.valor}`}
+                    className={cn("rounded-md px-2 py-1", CORES[i % CORES.length])}
+                  >
+                    <b>{NOME_CAMPO[c.campo]}</b> ({c.valor}): {c.cnpjs.map(nomeDe).join(", ")}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
         {linhas.length > 0 && (
           <p className="text-xs text-muted-foreground">
-            Células com a mesma cor são iguais entre empresas diferentes. Situação diferente de
-            Ativa aparece em vermelho; empresa aberta há menos de 1 ano, em laranja.
+            Células com a mesma cor se repetem (ou se parecem) entre empresas diferentes. Situação
+            diferente de Ativa aparece em vermelho; empresa aberta há menos de 1 ano, em laranja.
           </p>
         )}
       </main>

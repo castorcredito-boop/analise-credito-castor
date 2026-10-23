@@ -6,6 +6,8 @@ import {
   empresaNova,
   encontrarCoincidencias,
   formatarCnpj,
+  similaridadeNomes,
+  sobrenome,
   type Empresa,
 } from "./cnpj";
 import { montarMailto, preencherModelo } from "./informacoes-comerciais";
@@ -69,6 +71,41 @@ describe("CNPJ", () => {
       .map((c) => c.campo)
       .sort();
     expect(campos).toEqual(["socio", "telefone"]);
+  });
+
+  it("acha mesma rua e cidade com número diferente", () => {
+    const vizinha = { ...encantare, numero: "1200" };
+    const c = encontrarCoincidencias([lc, vizinha]);
+    expect(c.map((x) => x.campo)).toEqual(["rua"]);
+  });
+
+  it("marca possível grupo familiar pelo sobrenome dos sócios", () => {
+    expect(sobrenome("João da Silva Filho")).toBe("SILVA");
+    expect(sobrenome("XYZ PARTICIPACOES LTDA")).toBe("");
+    const irma = {
+      ...encantare,
+      logradouro: "AV BRASIL",
+      socios: [{ nome: "MARIA SOUZA MAGALHAES", qualificacao: "Sócia" }],
+    };
+    const c = encontrarCoincidencias([lc, irma]);
+    expect(c.map((x) => x.campo)).toEqual(["familia"]);
+    expect(c[0]?.valor).toContain("MAGALHAES");
+  });
+
+  it("compara razão social e nome fantasia", () => {
+    expect(
+      similaridadeNomes("AGROPECUARIA BOA VISTA LTDA", "BOA VISTA AGROPECUARIA EIRELI"),
+    ).toBeGreaterThanOrEqual(0.7);
+    expect(similaridadeNomes("LC MAGALHAES LTDA", "ENCANTARE ESTOFADOS LTDA")).toBeLessThan(0.7);
+    const a = { ...lc, logradouro: "RUA A", razao_social: "CASA DO ADUBO RIBEIRO LTDA" };
+    const b = {
+      ...encantare,
+      logradouro: "RUA B",
+      razao_social: "J R COMERCIO LTDA",
+      nome_fantasia: "CASA DO ADUBO RIBEIRO",
+    };
+    const c = encontrarCoincidencias([a, b]);
+    expect(c.map((x) => x.campo)).toEqual(["nome"]);
   });
 
   it("marca empresa com menos de 1 ano", () => {

@@ -1,26 +1,10 @@
 import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
-import {
-  AlertTriangle,
-  Check,
-  Loader2,
-  Mail,
-  MapPin,
-  Trash2,
-} from "lucide-react";
+import { AlertTriangle, Check, Loader2, Lock, Mail, MapPin, Pencil, Trash2 } from "lucide-react";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { mascaraCnpj } from "./NovoPedidoModal";
+import { VendedorSelect } from "./VendedoresButton";
 import { supabase } from "@/integrations/supabase/client";
 import { enviarNegativa } from "@/lib/email.functions";
 import {
@@ -31,6 +15,7 @@ import {
   itensACobrar,
   itensAtuais,
   motivoValido,
+  pedidoBloqueado,
 } from "@/lib/rules";
 import { cn } from "@/lib/utils";
 import {
@@ -42,7 +27,38 @@ import {
   type Pedido,
   type Prioridade,
   type Status,
+  type Vendedor,
 } from "@/types";
+
+const campo =
+  "w-full rounded-lg border bg-card px-2 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring/30";
+
+/** Campos do cadastro que podem ser corrigidos enquanto o pedido não foi liberado/negado. */
+type Dados = {
+  empresa: string;
+  numero_pedido: string;
+  codigo_cliente: string;
+  cnpj: string;
+  razao_social: string;
+  tipo: string;
+  valor: string;
+  vendedor_id: string;
+  cidade: string;
+  estado: string;
+};
+
+const dadosDe = (p: Pedido): Dados => ({
+  empresa: p.empresa,
+  numero_pedido: p.numero_pedido,
+  codigo_cliente: p.codigo_cliente ?? "",
+  cnpj: p.cnpj ?? "",
+  razao_social: p.razao_social ?? "",
+  tipo: p.tipo,
+  valor: Number(p.valor).toFixed(2).replace(".", ","),
+  vendedor_id: p.vendedor_id,
+  cidade: p.cidade,
+  estado: p.estado,
+});
 
 const cooldowns = new Map<string, number>();
 
@@ -54,17 +70,16 @@ export function PedidoModal({
   userEmail,
   patchLocal,
   moverStatus,
+  vendedores,
+  onVendedorCriado,
 }: {
   pedido: Pedido | null;
   onClose: () => void;
   userEmail: string;
   patchLocal: (id: string, p: Partial<Pedido>) => void;
-  moverStatus: (
-    p: Pedido,
-    s: Status,
-    email: string,
-    extra?: Partial<Pedido>,
-  ) => Promise<boolean>;
+  moverStatus: (p: Pedido, s: Status, email: string, extra?: Partial<Pedido>) => Promise<boolean>;
+  vendedores: Vendedor[];
+  onVendedorCriado: (v: Vendedor) => void;
 }) {
   const isAdmin = useIsAdmin();
   const [motivo, setMotivo] = useState("");
@@ -74,6 +89,9 @@ export function PedidoModal({
   const [savingItem, setSavingItem] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [editando, setEditando] = useState(false);
+  const [dados, setDados] = useState<Dados | null>(null);
+  const [salvandoDados, setSalvandoDados] = useState(false);
 
   const pid = pedido?.id;
 
@@ -84,6 +102,7 @@ export function PedidoModal({
     setContra(pedido.historico_contraproposta ?? "");
     setObs(pedido.observacao ?? "");
     setMotivoErr("");
+    setEditando(false);
   }, [pid]);
 
   useEffect(() => {
@@ -99,6 +118,62 @@ export function PedidoModal({
   const completo = checklistCompleto(itens);
   const coolLeft = Math.max(0, (cooldowns.get(p.id) ?? 0) - now);
   const idx = COLUMNS.findIndex((c) => c.id === p.status_pipeline);
+  const bloqueado = pedidoBloqueado(p.status_pipeline);
+  const setDado =
+    (k: keyof Dados) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+      setDados((d) => (d ? { ...d, [k]: e.target.value } : d));
+
+  function editar() {
+    setDados(dadosDe(p));
+    setEditando(true);
+  }
+
+  async function salvarDados(e: React.FormEvent) {
+    e.preventDefault();
+    if (!dados) return;
+    const valor = Number(dados.valor.replace(/\./g, "").replace(",", "."));
+    if (!dados.numero_pedido.trim()) {
+      toast.error("Informe o número do pedido");
+      return;
+    }
+    if (!dados.vendedor_id || isNaN(valor) || valor <= 0) {
+      toast.error("Preencha valor e vendedor");
+      return;
+    }
+    if (dados.cnpj && dados.cnpj.replace(/\D/g, "").length !== 14) {
+      toast.error("CNPJ deve ter 14 dígitos");
+      return;
+    }
+    if (dados.estado.trim().length !== 2) {
+      toast.error("Estado deve ter 2 letras");
+      return;
+    }
+    const patch = {
+      empresa: dados.empresa,
+      numero_pedido: dados.numero_pedido.trim(),
+      codigo_cliente: dados.codigo_cliente.trim() || null,
+      cnpj: dados.cnpj || null,
+      razao_social: dados.razao_social.trim() || null,
+      tipo: dados.tipo,
+      valor,
+      vendedor_id: dados.vendedor_id,
+      cidade: dados.cidade.trim(),
+      estado: dados.estado.trim().toUpperCase(),
+    };
+    setSalvandoDados(true);
+    const { error } = await supabase.from("pedidos").update(patch).eq("id", p.id);
+    setSalvandoDados(false);
+    if (error) {
+      toast.error(error.message || "Erro ao conectar. Tente novamente.");
+      return;
+    }
+    patchLocal(p.id, {
+      ...patch,
+      vendedor: vendedores.find((v) => v.id === patch.vendedor_id) ?? p.vendedor,
+    });
+    setEditando(false);
+    toast.success("Dados do pedido atualizados");
+  }
 
   async function setItem(
     c: ChecklistItem,
@@ -106,10 +181,7 @@ export function PedidoModal({
   ) {
     setSavingItem(c.id);
 
-    const { error } = await supabase
-      .from("checklist")
-      .update(patch)
-      .eq("id", c.id);
+    const { error } = await supabase.from("checklist").update(patch).eq("id", c.id);
 
     setSavingItem(null);
 
@@ -119,9 +191,7 @@ export function PedidoModal({
     }
 
     patchLocal(p.id, {
-      checklist: p.checklist.map((x) =>
-        x.id === c.id ? { ...x, ...patch } : x,
-      ),
+      checklist: p.checklist.map((x) => (x.id === c.id ? { ...x, ...patch } : x)),
     });
   }
 
@@ -133,9 +203,7 @@ export function PedidoModal({
       return;
     }
 
-    const recebidos = itens
-      .filter((c) => c.recebido)
-      .map((c) => c.item);
+    const recebidos = itens.filter((c) => c.recebido).map((c) => c.item);
 
     const corpo = [
       `Olá ${p.vendedor?.nome ?? ""},`,
@@ -152,10 +220,7 @@ export function PedidoModal({
       "Precisamos que você envie:",
       ...aCobrar.map((c) => `- ${c.item}`),
       ...(recebidos.length
-        ? [
-            "",
-            `Já recebidos (não precisa reenviar): ${recebidos.join(", ")}.`,
-          ]
+        ? ["", `Já recebidos (não precisa reenviar): ${recebidos.join(", ")}.`]
         : []),
       "",
       "Por favor responda este e-mail com os itens acima para que possamos prosseguir com a análise.",
@@ -163,11 +228,7 @@ export function PedidoModal({
       "Análise de Crédito Castor",
     ].join("\n");
 
-    const assunto = assuntoEmail(
-      p.codigo_cliente,
-      p.razao_social,
-      p.numero_pedido,
-    );
+    const assunto = assuntoEmail(p.codigo_cliente, p.razao_social, p.numero_pedido);
 
     window.location.href = `mailto:${email}?subject=${encodeURIComponent(
       assunto,
@@ -194,10 +255,7 @@ export function PedidoModal({
       observacao: obs || null,
     };
 
-    const { error } = await supabase
-      .from("pedidos")
-      .update(patch)
-      .eq("id", p.id);
+    const { error } = await supabase.from("pedidos").update(patch).eq("id", p.id);
 
     if (error) {
       toast.error("Erro ao conectar. Tente novamente.");
@@ -270,13 +328,8 @@ export function PedidoModal({
     }
   }
 
-  async function setCampo(
-    patch: Partial<Pick<Pedido, "responsavel" | "prioridade">>,
-  ) {
-    const { error } = await supabase
-      .from("pedidos")
-      .update(patch)
-      .eq("id", p.id);
+  async function setCampo(patch: Partial<Pick<Pedido, "responsavel" | "prioridade">>) {
+    const { error } = await supabase.from("pedidos").update(patch).eq("id", p.id);
 
     if (error) {
       toast.error("Erro ao conectar. Tente novamente.");
@@ -298,9 +351,7 @@ export function PedidoModal({
   const chip = (on: boolean, onCls: string) =>
     cn(
       "rounded-full border px-2 py-0.5 text-[11px] font-medium",
-      on
-        ? `${onCls} border-transparent`
-        : "text-muted-foreground hover:bg-accent",
+      on ? `${onCls} border-transparent` : "text-muted-foreground hover:bg-accent",
     );
 
   return (
@@ -318,7 +369,6 @@ export function PedidoModal({
             <span className="text-sm font-normal text-muted-foreground">
               {STATUS_LABEL[p.status_pipeline]}
             </span>
-
             {p.prioridade !== "normal" && (
               <span className="flex items-center gap-1 text-xs font-bold uppercase text-destructive">
                 <AlertTriangle className="h-3.5 w-3.5" />
@@ -331,64 +381,175 @@ export function PedidoModal({
         <div className="grid md:grid-cols-2 md:divide-x">
           <div className="space-y-4 p-5">
             <section className="space-y-3">
-              <h3 className="text-sm font-semibold">Dados do pedido</h3>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="col-span-2">
-                  <Info k="Razão social" v={p.razao_social ?? "—"} />
-                </div>
-
-                <Info k="Código" v={p.codigo_cliente ?? "—"} />
-                <Info k="CNPJ" v={p.cnpj ?? "—"} />
-                <Info k="Empresa" v={p.empresa} />
-                <Info k="Operação" v={p.tipo} />
-                <Info k="Valor" v={brl(p.valor)} />
-
-                <div>
-                  <div className="label-caps mb-0.5">Tipo</div>
-                  <select
-                    value={p.prioridade}
-                    onChange={(e) =>
-                      setCampo({
-                        prioridade: e.target.value as Prioridade,
-                      })
-                    }
-                    className="w-full rounded-lg border bg-card px-2 py-1 text-sm"
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold">Dados do pedido</h3>
+                {!bloqueado && !editando && (
+                  <button
+                    onClick={editar}
+                    className="flex items-center gap-1 rounded-lg border px-2 py-0.5 text-xs hover:bg-accent"
                   >
-                    {PRIORIDADES.map((x) => (
-                      <option key={x.value} value={x.value}>
-                        {x.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                    <Pencil className="h-3 w-3" /> Editar
+                  </button>
+                )}
               </div>
 
-              <div className="flex items-center gap-1 text-sm">
-                <MapPin className="h-3.5 w-3.5 text-muted-foreground" />
-                {p.cidade}/{p.estado}
-              </div>
-
-              <div className="flex items-start gap-2 text-sm">
-                <Mail className="mt-0.5 h-3.5 w-3.5 text-muted-foreground" />
-                <div>
-                  <div className="font-semibold">{p.vendedor?.nome}</div>
-                  <div className="text-xs text-muted-foreground">
-                    {p.vendedor?.email}
+              {editando && dados ? (
+                <form onSubmit={salvarDados} className="grid grid-cols-2 gap-2">
+                  <label className="col-span-2">
+                    <span className="label-caps">Razão social</span>
+                    <input
+                      className={campo}
+                      value={dados.razao_social}
+                      onChange={setDado("razao_social")}
+                    />
+                  </label>
+                  <label>
+                    <span className="label-caps">Nº do pedido</span>
+                    <input
+                      className={campo}
+                      value={dados.numero_pedido}
+                      onChange={setDado("numero_pedido")}
+                    />
+                  </label>
+                  <label>
+                    <span className="label-caps">Código do cliente</span>
+                    <input
+                      className={campo}
+                      value={dados.codigo_cliente}
+                      onChange={setDado("codigo_cliente")}
+                    />
+                  </label>
+                  <label>
+                    <span className="label-caps">CNPJ</span>
+                    <input
+                      className={campo}
+                      value={dados.cnpj}
+                      onChange={(e) => setDados({ ...dados, cnpj: mascaraCnpj(e.target.value) })}
+                    />
+                  </label>
+                  <label>
+                    <span className="label-caps">Empresa</span>
+                    <select className={campo} value={dados.empresa} onChange={setDado("empresa")}>
+                      {["09", "10", "20", "30"].map((x) => (
+                        <option key={x}>{x}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span className="label-caps">Operação</span>
+                    <select className={campo} value={dados.tipo} onChange={setDado("tipo")}>
+                      <option>Novo</option>
+                      <option>Renovação</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span className="label-caps">Valor</span>
+                    <input
+                      inputMode="decimal"
+                      className={campo}
+                      value={dados.valor}
+                      onChange={setDado("valor")}
+                    />
+                  </label>
+                  <label>
+                    <span className="label-caps">Cidade</span>
+                    <input className={campo} value={dados.cidade} onChange={setDado("cidade")} />
+                  </label>
+                  <label>
+                    <span className="label-caps">Estado</span>
+                    <input
+                      maxLength={2}
+                      className={`${campo} uppercase`}
+                      value={dados.estado}
+                      onChange={(e) => setDados({ ...dados, estado: e.target.value.toUpperCase() })}
+                    />
+                  </label>
+                  <div className="col-span-2">
+                    <span className="label-caps">Vendedor</span>
+                    <VendedorSelect
+                      className={campo}
+                      vendedores={vendedores}
+                      value={dados.vendedor_id}
+                      onChange={(id) => setDados((d) => (d ? { ...d, vendedor_id: id } : d))}
+                      onVendedorCriado={onVendedorCriado}
+                    />
                   </div>
-                </div>
-              </div>
+                  <div className="col-span-2 flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditando(false)}
+                      className="rounded-lg border px-3 py-1.5 text-sm hover:bg-accent"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      disabled={salvandoDados}
+                      className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-60"
+                    >
+                      {salvandoDados ? "Salvando…" : "Salvar dados"}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="col-span-2">
+                      <Info k="Razão social" v={p.razao_social ?? "—"} />
+                    </div>
+
+                    <Info k="Código" v={p.codigo_cliente ?? "—"} />
+                    <Info k="CNPJ" v={p.cnpj ?? "—"} />
+                    <Info k="Empresa" v={p.empresa} />
+                    <Info k="Operação" v={p.tipo} />
+                    <Info k="Valor" v={brl(p.valor)} />
+
+                    <div>
+                      <div className="label-caps mb-0.5">Tipo</div>
+                      <select
+                        disabled={bloqueado}
+                        value={p.prioridade}
+                        onChange={(e) =>
+                          setCampo({
+                            prioridade: e.target.value as Prioridade,
+                          })
+                        }
+                        className="w-full rounded-lg border bg-card px-2 py-1 text-sm disabled:opacity-70"
+                      >
+                        {PRIORIDADES.map((x) => (
+                          <option key={x.value} value={x.value}>
+                            {x.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1 text-sm">
+                    <MapPin className="h-3.5 w-3.5 text-muted-foreground" />
+                    {p.cidade}/{p.estado}
+                  </div>
+
+                  <div className="flex items-start gap-2 text-sm">
+                    <Mail className="mt-0.5 h-3.5 w-3.5 text-muted-foreground" />
+                    <div>
+                      <div className="font-semibold">{p.vendedor?.nome}</div>
+                      <div className="text-xs text-muted-foreground">{p.vendedor?.email}</div>
+                    </div>
+                  </div>
+                </>
+              )}
 
               <div>
                 <div className="label-caps mb-1">Responsável</div>
                 <select
+                  disabled={bloqueado}
                   value={p.responsavel}
                   onChange={(e) =>
                     setCampo({
                       responsavel: e.target.value as Pedido["responsavel"],
                     })
                   }
-                  className="w-full rounded-lg border bg-card px-2 py-1.5 text-sm"
+                  className="w-full rounded-lg border bg-card px-2 py-1.5 text-sm disabled:opacity-70"
                 >
                   {RESPONSAVEIS.map((r) => (
                     <option key={r.value} value={r.value}>
@@ -410,37 +571,25 @@ export function PedidoModal({
                 {itens.map((c) => (
                   <div key={c.id} className="contents">
                     <span className="flex min-w-0 items-center gap-1">
-                      {savingItem === c.id && (
-                        <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
-                      )}
+                      {savingItem === c.id && <Loader2 className="h-3 w-3 shrink-0 animate-spin" />}
                       <span className="truncate" title={c.item}>
                         {c.item}
                       </span>
                     </span>
 
                     <button
-                      disabled={savingItem === c.id}
-                      onClick={() =>
-                        setItem(c, { recebido: !c.recebido })
-                      }
-                      className={chip(
-                        c.recebido,
-                        "bg-warning text-primary-foreground",
-                      )}
+                      disabled={bloqueado || savingItem === c.id}
+                      onClick={() => setItem(c, { recebido: !c.recebido })}
+                      className={chip(c.recebido, "bg-warning text-primary-foreground")}
                     >
                       {c.recebido ? "Recebido" : "Não recebido"}
                     </button>
 
                     <button
-                      disabled={savingItem === c.id}
-                      onClick={() =>
-                        setItem(c, { validado: !c.validado })
-                      }
+                      disabled={bloqueado || savingItem === c.id}
+                      onClick={() => setItem(c, { validado: !c.validado })}
                       className={cn(
-                        chip(
-                          c.validado,
-                          "bg-success text-primary-foreground",
-                        ),
+                        chip(c.validado, "bg-success text-primary-foreground"),
                         "flex items-center gap-1",
                       )}
                     >
@@ -452,11 +601,11 @@ export function PedidoModal({
               </div>
 
               <p className="pt-1 text-[11px] text-muted-foreground">
-                <b>Vendedor:</b> o que ele já mandou. <b>Processo:</b> o que
-                você levantou/conferiu. Só libera com todos validados.
+                <b>Vendedor:</b> o que ele já mandou. <b>Processo:</b> o que você levantou/conferiu.
+                Dá para liberar ou negar mesmo com itens pendentes.
               </p>
 
-              {aCobrar.length > 0 && (
+              {aCobrar.length > 0 && !bloqueado && (
                 <button
                   disabled={sending || coolLeft > 0}
                   onClick={cobrar}
@@ -479,9 +628,7 @@ export function PedidoModal({
 
               <div className="flex flex-wrap items-center gap-1">
                 {COLUMNS.map((c, i) => {
-                  const final =
-                    p.status_pipeline === "liberado" ||
-                    p.status_pipeline === "negado";
+                  const final = p.status_pipeline === "liberado" || p.status_pipeline === "negado";
                   const current = c.id === p.status_pipeline;
                   const done = !current && (final ? i < 4 : i < idx);
 
@@ -505,9 +652,7 @@ export function PedidoModal({
 
               {p.status_pipeline === "alcada_1" && (
                 <button
-                  onClick={() =>
-                    moverStatus(p, "alcada_2", userEmail)
-                  }
+                  onClick={() => moverStatus(p, "alcada_2", userEmail)}
                   className="mt-3 w-full rounded-lg bg-col-a2 px-3 py-2 text-sm font-medium hover:opacity-90"
                 >
                   Enviar para Gerência/Direção
@@ -516,12 +661,11 @@ export function PedidoModal({
             </section>
 
             <section className="space-y-2">
-              <h3 className="text-sm font-semibold">
-                Motivo / Contraproposta
-              </h3>
+              <h3 className="text-sm font-semibold">Motivo / Contraproposta</h3>
 
               <label className="label-caps block">Motivo de recusa</label>
               <textarea
+                readOnly={bloqueado}
                 value={motivo}
                 onChange={(e) => {
                   setMotivo(e.target.value);
@@ -531,46 +675,49 @@ export function PedidoModal({
                 className={cn(
                   "w-full rounded-lg border bg-card p-2 text-sm",
                   motivoErr && "border-destructive",
+                  bloqueado && "bg-muted",
                 )}
               />
 
-              {motivoErr && (
-                <p className="text-xs text-destructive">{motivoErr}</p>
-              )}
+              {motivoErr && <p className="text-xs text-destructive">{motivoErr}</p>}
 
-              <label className="label-caps block">
-                Histórico / Contraproposta
-              </label>
+              <label className="label-caps block">Histórico / Contraproposta</label>
               <textarea
+                readOnly={bloqueado}
                 value={contra}
                 onChange={(e) => setContra(e.target.value)}
                 rows={3}
-                className="w-full rounded-lg border bg-card p-2 text-sm"
+                className={cn(
+                  "w-full rounded-lg border bg-card p-2 text-sm",
+                  bloqueado && "bg-muted",
+                )}
               />
             </section>
 
             <section className="space-y-2">
               <h3 className="text-sm font-semibold">Observação</h3>
               <textarea
+                readOnly={bloqueado}
                 value={obs}
                 onChange={(e) => setObs(e.target.value)}
                 rows={4}
                 placeholder="Anotações internas sobre este pedido…"
-                className="w-full rounded-lg border bg-card p-2 text-sm"
+                className={cn(
+                  "w-full rounded-lg border bg-card p-2 text-sm",
+                  bloqueado && "bg-muted",
+                )}
               />
             </section>
           </div>
         </div>
 
-        <div className="flex flex-wrap justify-between gap-2 border-t px-5 py-3">
-          <div className="flex gap-2">
-            <button
-              onClick={negar}
-              className="rounded-lg bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground hover:opacity-90"
-            >
-              Negar crédito
-            </button>
-
+        {bloqueado ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-muted px-5 py-3 text-sm">
+            <span className="flex items-center gap-1.5 text-muted-foreground">
+              <Lock className="h-4 w-4" />
+              Pedido {p.status_pipeline === "liberado" ? "liberado" : "negado"}: edição bloqueada.
+              Para corrigir, mova o cartão para outra coluna.
+            </span>
             {isAdmin && (
               <button
                 onClick={excluir}
@@ -581,36 +728,43 @@ export function PedidoModal({
               </button>
             )}
           </div>
+        ) : (
+          <div className="flex flex-wrap justify-between gap-2 border-t px-5 py-3">
+            <div className="flex gap-2">
+              <button
+                onClick={negar}
+                className="rounded-lg bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground hover:opacity-90"
+              >
+                Negar crédito
+              </button>
 
-          <button
-            onClick={salvar}
-            className="rounded-lg border bg-secondary px-4 py-2 text-sm font-medium hover:bg-accent"
-          >
-            Salvar
-          </button>
-
-          <TooltipProvider>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span tabIndex={0}>
-                  <button
-                    disabled={!completo}
-                    onClick={liberar}
-                    className="rounded-lg bg-success px-4 py-2 text-sm font-medium text-primary-foreground disabled:pointer-events-none disabled:opacity-50"
-                  >
-                    Liberar crédito
-                  </button>
-                </span>
-              </TooltipTrigger>
-
-              {!completo && (
-                <TooltipContent>
-                  Valide todos os itens do checklist
-                </TooltipContent>
+              {isAdmin && (
+                <button
+                  onClick={excluir}
+                  className="flex items-center gap-1 rounded-lg border border-destructive px-3 py-2 text-sm font-medium text-destructive hover:bg-danger-soft"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Excluir
+                </button>
               )}
-            </Tooltip>
-          </TooltipProvider>
-        </div>
+            </div>
+
+            <button
+              onClick={salvar}
+              className="rounded-lg border bg-secondary px-4 py-2 text-sm font-medium hover:bg-accent"
+            >
+              Salvar
+            </button>
+
+            <button
+              onClick={liberar}
+              title={completo ? undefined : "Há itens do checklist sem validar"}
+              className="rounded-lg bg-success px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+            >
+              Liberar crédito
+            </button>
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );

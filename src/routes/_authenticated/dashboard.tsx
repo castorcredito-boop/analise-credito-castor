@@ -425,7 +425,6 @@ function LancarPedidos({
   const [quantidade, setQuantidade] = useState("");
   const [unidade, setUnidade] = useState("");
   const [tipo, setTipo] = useState<TipoLancamento | "">("");
-  const [contaEm, setContaEm] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function salvar(e: React.FormEvent) {
@@ -444,17 +443,7 @@ function LancarPedidos({
       return;
     }
     setBusy(true);
-    const registro: Record<string, unknown> = {
-      data,
-      quantidade: q,
-      unidade: Number(unidade),
-      tipo,
-    };
-    if (contaEm) {
-      const [a, m] = contaEm.split("-").map(Number);
-      registro["ano"] = a;
-      registro["mes"] = m;
-    }
+    const registro = { data, quantidade: q, unidade: Number(unidade), tipo };
     const { error } = await db.from("lancamentos_dashboard").insert(registro);
     setBusy(false);
     if (error) {
@@ -463,7 +452,6 @@ function LancarPedidos({
     }
     toast.success("Registro salvo");
     setQuantidade("");
-    setContaEm("");
     onSalvo(data);
   }
 
@@ -517,18 +505,6 @@ function LancarPedidos({
               </option>
             ))}
           </select>
-        </label>
-        <label
-          className="grid gap-1"
-          title="Deixe vazio para contar no mês da data. Use para jogar um lançamento do último dia para o mês seguinte."
-        >
-          <span className="label-caps">Conta no mês de (opcional)</span>
-          <input
-            type="month"
-            value={contaEm}
-            onChange={(e) => setContaEm(e.target.value)}
-            className={field}
-          />
         </label>
         <button
           disabled={busy}
