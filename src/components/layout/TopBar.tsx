@@ -9,11 +9,7 @@ type TopBarProps = {
   onBuscaChange: (valor: string) => void;
 };
 
-export function TopBar({
-  email,
-  busca,
-  onBuscaChange,
-}: TopBarProps) {
+export function TopBar({ email, busca, onBuscaChange }: TopBarProps) {
   const navigate = useNavigate();
 
   return (
@@ -31,7 +27,7 @@ export function TopBar({
           type="text"
           value={busca}
           onChange={(event) => onBuscaChange(event.target.value)}
-          placeholder="Pesquisar código do cliente ou pedido"
+          placeholder="Pesquisar pedido, cliente, CNPJ, cidade ou vendedor"
           className="h-9 w-full rounded-lg border bg-background py-2 pl-9 pr-9 text-sm outline-none focus:ring-2 focus:ring-ring"
         />
 
