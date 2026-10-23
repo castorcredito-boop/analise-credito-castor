@@ -7,5 +7,5 @@ export const Route = createFileRoute("/")({
     { property: "og:title", content: "Análise de Crédito" },
     { property: "og:description", content: "Plataforma interna de gestão de pedidos bloqueados." },
   ] }),
-  beforeLoad: () => { throw redirect({ to: "/kanban" }); },
+  beforeLoad: () => { throw redirect({ to: "/inicio" }); },
 });

@@ -15,6 +15,20 @@
       "when": 1792521485242,
       "tag": "0001_prioridade_cliente_checklist_duplo",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1792700000000,
+      "tag": "0002_painel_abas",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1792700000001,
+      "tag": "0003_importar_historico_dashboard",
+      "breakpoints": true
     }
   ]
 }
