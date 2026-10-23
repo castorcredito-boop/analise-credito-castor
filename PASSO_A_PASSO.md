@@ -190,18 +190,17 @@ Depois do login a pessoa cai em **/inicio**, com um menu de abas fixo no topo:
 | Análise de crédito | `/kanban` | O quadro de sempre (sem mudança de regra) |
 | Dashboard | `/dashboard` | Substitui a aba Dashboard da planilha "Controle de pedidos": lançar entradas/liberados/cancelados, quadro do dia com bloqueados, média mensal por dias úteis e gráficos por unidade |
 | CNPJs | `/cnpjs` | Consulta até 20 CNPJs (BrasilAPI, com CNPJá de reserva) e destaca endereço, telefone, e-mail e sócios repetidos |
-| Informações comerciais | `/informacoes-comerciais` | Busca o cliente pelo CNPJ e abre um e-mail pronto para os fornecedores marcados (cópia oculta) |
+| Informações comerciais | `/informacoes-comerciais` | Busca o cliente pelo CNPJ e abre um e-mail pronto, sem destinatário: quem envia escolhe os fornecedores nos próprios contatos |
 
 ### Banco
 Rode no **SQL Editor** do Supabase, nesta ordem (pode rodar de novo sem duplicar nada):
-1. `drizzle/migrations/0002_painel_abas.sql` — tabelas `unidades`, `lancamentos_dashboard`, `feriados`, `cnpj_consultas`, `fornecedores`, `configuracoes`, `solicitacoes_comerciais` e as funções `dashboard_dia` / `dashboard_mes`.
+1. `drizzle/migrations/0002_painel_abas.sql` — tabelas `unidades`, `lancamentos_dashboard`, `feriados`, `cnpj_consultas`, `fornecedores` (não usada mais), `configuracoes`, `solicitacoes_comerciais` e as funções `dashboard_dia` / `dashboard_mes`.
 2. `drizzle/migrations/0003_importar_historico_dashboard.sql` — os 7.395 lançamentos de 2026 da planilha (só entra se a tabela estiver vazia).
 
 Conferência: `select * from dashboard_dia('2026-10-22');` deve mostrar bloqueados 220 / 38 / 41 / 8 (total 307), igual à planilha.
 
 ### Ajustes comuns
 - **Saldo inicial de bloqueados e feriados**: botão **Configurar** no Dashboard (só admin).
-- **Fornecedores**: botão **Fornecedores** na aba Informações comerciais.
 - **Texto do e-mail aos fornecedores**: botão **Modelo do e-mail** (só admin). Variáveis: `{razao_social}`, `{cnpj}`, `{cidade}`, `{uf}`, `{usuario}`.
 - **Mês de referência**: no lançamento, "Conta no mês de" joga o registro para outro mês na média mensal (como a planilha fazia com cancelamentos do último dia do mês).
 

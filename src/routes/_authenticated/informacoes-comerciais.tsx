@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
-import { Copy, FileText, Mail, Pencil, Plus, Search, Users } from "lucide-react";
+import { Copy, FileText, Mail, Search } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
@@ -19,26 +19,23 @@ export const Route = createFileRoute("/_authenticated/informacoes-comerciais")({
   head: () => ({
     meta: [
       { title: "Informações comerciais — Análise de Crédito" },
-      { name: "description", content: "Solicitar informações comerciais aos fornecedores." },
+      { name: "description", content: "Solicitar informações comerciais sobre um cliente." },
     ],
   }),
   component: InformacoesComerciaisPage,
 });
 
-type Fornecedor = { id: number; nome: string; email: string; ativo: boolean };
 type Solicitacao = {
   id: number;
   cnpj: string;
   razao_social: string;
   cidade: string | null;
   uf: string | null;
-  fornecedores: string[];
   criado_em: string;
 };
 
 const field =
   "w-full rounded-lg border bg-card px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring/30";
-const emailOk = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
 function InformacoesComerciaisPage() {
   const isAdmin = useIsAdmin();
@@ -49,11 +46,8 @@ function InformacoesComerciaisPage() {
   const [cidade, setCidade] = useState("");
   const [uf, setUf] = useState("");
   const [buscando, setBuscando] = useState(false);
-  const [fornecedores, setFornecedores] = useState<Fornecedor[]>([]);
-  const [marcados, setMarcados] = useState<Set<number>>(new Set());
   const [modelo, setModelo] = useState(MODELO_PADRAO);
   const [historico, setHistorico] = useState<Solicitacao[]>([]);
-  const [abrirFornecedores, setAbrirFornecedores] = useState(false);
   const [abrirModelo, setAbrirModelo] = useState(false);
 
   useEffect(() => {
@@ -63,15 +57,6 @@ function InformacoesComerciaisPage() {
       const nome = String(meta["nome"] ?? meta["name"] ?? "");
       setUsuario(nome || (u?.email ?? "").split("@")[0] || "");
     });
-  }, []);
-
-  const carregarFornecedores = useCallback(async () => {
-    const { data, error } = await db.from("fornecedores").select("*").order("nome");
-    if (error) {
-      toast.error("Tabelas do painel não encontradas. Rode o SQL do painel no Supabase.");
-      return;
-    }
-    setFornecedores((data ?? []) as Fornecedor[]);
   }, []);
 
   const carregarModelo = useCallback(async () => {
@@ -98,10 +83,9 @@ function InformacoesComerciaisPage() {
   }, []);
 
   useEffect(() => {
-    carregarFornecedores();
     carregarModelo();
     carregarHistorico();
-  }, [carregarFornecedores, carregarModelo, carregarHistorico]);
+  }, [carregarModelo, carregarHistorico]);
 
   async function buscar(e: React.FormEvent) {
     e.preventDefault();
@@ -123,13 +107,12 @@ function InformacoesComerciaisPage() {
     setUf(empresa.uf);
   }
 
-  const ativos = fornecedores.filter((f) => f.ativo);
-  const emails = ativos.filter((f) => marcados.has(f.id)).map((f) => f.email);
   const vars = { razao_social: razao, cnpj: formatarCnpj(cnpj), cidade, uf, usuario };
   const assunto = preencherModelo(modelo.assunto, vars);
   const corpo = preencherModelo(modelo.corpo, vars);
-  const link = montarMailto(emails, assunto, corpo);
-  const pronto = cnpjValido(cnpj) && razao.trim() && emails.length > 0;
+  // Sem destinatários: quem envia escolhe os contatos no próprio programa de e-mail.
+  const link = montarMailto([], assunto, corpo);
+  const pronto = cnpjValido(cnpj) && razao.trim();
   const longo = link.length > LIMITE_MAILTO;
 
   async function registrar() {
@@ -138,7 +121,6 @@ function InformacoesComerciaisPage() {
       razao_social: razao.trim(),
       cidade: cidade.trim(),
       uf: uf.trim().toUpperCase(),
-      fornecedores: emails,
     });
     if (error) toast.error("O e-mail foi montado, mas não consegui registrar no histórico");
     carregarHistorico();
@@ -146,11 +128,11 @@ function InformacoesComerciaisPage() {
 
   async function abrirEmail() {
     if (!pronto) {
-      toast.error("Busque o CNPJ e marque pelo menos um fornecedor");
+      toast.error("Busque o CNPJ do cliente primeiro");
       return;
     }
     if (longo) {
-      toast.error("Muitos fornecedores para abrir direto. Use Copiar e-mails e Copiar texto.");
+      toast.error("Texto longo demais para abrir direto. Use Copiar texto.");
       return;
     }
     window.location.href = link;
@@ -169,12 +151,6 @@ function InformacoesComerciaisPage() {
   return (
     <>
       <PageHeader titulo="Informações comerciais">
-        <button
-          onClick={() => setAbrirFornecedores(true)}
-          className="flex items-center gap-1 rounded-lg border px-2.5 py-1 text-sm hover:bg-accent"
-        >
-          <Users className="h-3.5 w-3.5" /> Fornecedores
-        </button>
         {isAdmin && (
           <button
             onClick={() => setAbrirModelo(true)}
@@ -224,60 +200,13 @@ function InformacoesComerciaisPage() {
               />
             </label>
           </div>
-
-          <h2 className="mt-2 font-semibold">2. Fornecedores</h2>
-          {ativos.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              Nenhum fornecedor cadastrado. Use o botão Fornecedores, no topo.
-            </p>
-          ) : (
-            <>
-              <label className="flex items-center gap-2 text-sm font-medium">
-                <input
-                  type="checkbox"
-                  checked={ativos.length > 0 && ativos.every((f) => marcados.has(f.id))}
-                  onChange={(e) =>
-                    setMarcados(e.target.checked ? new Set(ativos.map((f) => f.id)) : new Set())
-                  }
-                />
-                Marcar todos ({ativos.length})
-              </label>
-              <ul className="max-h-64 divide-y overflow-y-auto rounded-lg border text-sm">
-                {ativos.map((f) => (
-                  <li key={f.id}>
-                    <label className="flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-accent">
-                      <input
-                        type="checkbox"
-                        checked={marcados.has(f.id)}
-                        onChange={(e) => {
-                          const n = new Set(marcados);
-                          if (e.target.checked) n.add(f.id);
-                          else n.delete(f.id);
-                          setMarcados(n);
-                        }}
-                      />
-                      <span className="flex-1">{f.nome}</span>
-                      <span className="text-xs text-muted-foreground">{f.email}</span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
         </section>
 
         <section className="grid content-start gap-3 rounded-xl border bg-card p-4">
-          <h2 className="font-semibold">3. E-mail</h2>
-          <div className="text-sm">
-            <span className="label-caps">Para (cópia oculta)</span>
-            <p className="break-all">
-              {emails.length ? (
-                emails.join(", ")
-              ) : (
-                <span className="text-muted-foreground">nenhum fornecedor marcado</span>
-              )}
-            </p>
-          </div>
+          <h2 className="font-semibold">2. E-mail</h2>
+          <p className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">
+            O e-mail abre sem destinatário. Escolha os fornecedores nos seus contatos.
+          </p>
           <div className="text-sm">
             <span className="label-caps">Assunto</span>
             <p>{assunto}</p>
@@ -287,8 +216,7 @@ function InformacoesComerciaisPage() {
           </pre>
           {longo && (
             <p className="rounded-md bg-warning-soft px-2 py-1 text-xs text-warning-ink">
-              Com tantos fornecedores o link fica longo demais para abrir direto. Copie os e-mails e
-              o texto e cole no seu e-mail.
+              O texto ficou longo demais para abrir direto. Use Copiar texto e cole no seu e-mail.
             </p>
           )}
           <div className="flex flex-wrap gap-2">
@@ -298,13 +226,6 @@ function InformacoesComerciaisPage() {
               className="flex items-center gap-1 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
             >
               <Mail className="h-4 w-4" /> Abrir e-mail
-            </button>
-            <button
-              onClick={() => copiar(emails.join("; "), "E-mails copiados")}
-              disabled={!emails.length}
-              className="flex items-center gap-1 rounded-lg border px-3 py-2 text-sm hover:bg-accent disabled:opacity-50"
-            >
-              <Copy className="h-4 w-4" /> Copiar e-mails
             </button>
             <button
               onClick={async () => {
@@ -336,7 +257,6 @@ function InformacoesComerciaisPage() {
                     <th className="px-2 py-1.5">CNPJ</th>
                     <th className="px-2 py-1.5">Razão social</th>
                     <th className="px-2 py-1.5">Cidade/UF</th>
-                    <th className="px-2 py-1.5">Fornecedores</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -355,9 +275,6 @@ function InformacoesComerciaisPage() {
                       <td className="px-2 py-1.5">
                         {h.cidade}/{h.uf}
                       </td>
-                      <td className="px-2 py-1.5" title={h.fornecedores.join(", ")}>
-                        {h.fornecedores.length}
-                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -367,15 +284,6 @@ function InformacoesComerciaisPage() {
         </section>
       </main>
 
-      <FornecedoresDialog
-        open={abrirFornecedores}
-        onClose={() => {
-          setAbrirFornecedores(false);
-          carregarFornecedores();
-        }}
-        lista={fornecedores}
-        recarregar={carregarFornecedores}
-      />
       <ModeloDialog
         open={abrirModelo}
         onClose={() => {
@@ -385,144 +293,6 @@ function InformacoesComerciaisPage() {
         atual={modelo}
       />
     </>
-  );
-}
-
-function FornecedoresDialog({
-  open,
-  onClose,
-  lista,
-  recarregar,
-}: {
-  open: boolean;
-  onClose: () => void;
-  lista: Fornecedor[];
-  recarregar: () => void;
-}) {
-  const [edit, setEdit] = useState<Fornecedor | null>(null);
-  const [nome, setNome] = useState("");
-  const [email, setEmail] = useState("");
-
-  function limpar() {
-    setEdit(null);
-    setNome("");
-    setEmail("");
-  }
-
-  async function salvar(e: React.FormEvent) {
-    e.preventDefault();
-    const n = nome.trim(),
-      m = email.trim().toLowerCase();
-    if (n.length < 2) {
-      toast.error("Informe o nome");
-      return;
-    }
-    if (!emailOk(m)) {
-      toast.error("E-mail inválido");
-      return;
-    }
-    const { error } = edit
-      ? await db.from("fornecedores").update({ nome: n, email: m }).eq("id", edit.id)
-      : await db.from("fornecedores").insert({ nome: n, email: m });
-    if (error) {
-      toast.error("Não foi possível salvar");
-      return;
-    }
-    toast.success(edit ? "Fornecedor atualizado" : "Fornecedor cadastrado");
-    limpar();
-    recarregar();
-  }
-
-  async function alternar(f: Fornecedor) {
-    const { error } = await db.from("fornecedores").update({ ativo: !f.ativo }).eq("id", f.id);
-    if (error) {
-      toast.error("Não foi possível alterar");
-      return;
-    }
-    recarregar();
-  }
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => {
-        if (!o) {
-          limpar();
-          onClose();
-        }
-      }}
-    >
-      <DialogContent className="max-h-[90vh] max-w-[560px] overflow-y-auto rounded-xl">
-        <DialogHeader>
-          <DialogTitle>Fornecedores</DialogTitle>
-        </DialogHeader>
-        <form onSubmit={salvar} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
-          <input
-            placeholder="Nome"
-            value={nome}
-            onChange={(e) => setNome(e.target.value)}
-            className={field}
-          />
-          <input
-            placeholder="E-mail"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className={field}
-          />
-          <button className="flex items-center justify-center gap-1 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground">
-            {edit ? (
-              "Salvar"
-            ) : (
-              <>
-                <Plus className="h-4 w-4" /> Incluir
-              </>
-            )}
-          </button>
-        </form>
-        {edit && (
-          <button
-            onClick={limpar}
-            className="justify-self-start text-xs text-muted-foreground hover:text-foreground"
-          >
-            Cancelar edição
-          </button>
-        )}
-        <ul className="divide-y rounded-lg border text-sm">
-          {lista.length === 0 && (
-            <li className="px-3 py-2 text-muted-foreground">Nenhum fornecedor cadastrado.</li>
-          )}
-          {lista.map((f) => (
-            <li
-              key={f.id}
-              className={`flex items-center gap-2 px-3 py-1.5 ${f.ativo ? "" : "opacity-50"}`}
-            >
-              <span className="flex-1">
-                {f.nome}
-                <span className="block text-xs text-muted-foreground">{f.email}</span>
-              </span>
-              <button
-                onClick={() => {
-                  setEdit(f);
-                  setNome(f.nome);
-                  setEmail(f.email);
-                }}
-                aria-label="Editar"
-                className="rounded p-1 text-muted-foreground hover:bg-accent"
-              >
-                <Pencil className="h-4 w-4" />
-              </button>
-              <button
-                onClick={() => alternar(f)}
-                className="rounded border px-2 py-0.5 text-xs hover:bg-accent"
-              >
-                {f.ativo ? "Desativar" : "Reativar"}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </DialogContent>
-    </Dialog>
   );
 }
 

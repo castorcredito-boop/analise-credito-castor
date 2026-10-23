@@ -35,7 +35,7 @@ const CARTOES = [
     to: "/informacoes-comerciais",
     icon: Mail,
     titulo: "Solicitar informações comerciais",
-    texto: "Busque o cliente pelo CNPJ e abra um e-mail pronto para os fornecedores.",
+    texto: "Busque o cliente pelo CNPJ e abra um e-mail pronto. Você escolhe os destinatários.",
   },
 ] as const;
 
