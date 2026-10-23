@@ -196,13 +196,15 @@ Depois do login a pessoa cai em **/inicio**, com um menu de abas fixo no topo:
 Rode no **SQL Editor** do Supabase, nesta ordem (pode rodar de novo sem duplicar nada):
 1. `drizzle/migrations/0002_painel_abas.sql` — tabelas `unidades`, `lancamentos_dashboard`, `feriados`, `cnpj_consultas`, `fornecedores` (não usada mais), `configuracoes`, `solicitacoes_comerciais` e as funções `dashboard_dia` / `dashboard_mes`.
 2. `drizzle/migrations/0003_importar_historico_dashboard.sql` — os 7.395 lançamentos de 2026 da planilha (só entra se a tabela estiver vazia).
+3. `drizzle/migrations/0004_edicao_pedidos_vendedores.sql` — liberar sem exigir o checklist validado; pedido liberado/negado bloqueado para edição; vendedores: todos incluem, só o admin edita ou exclui.
 
 Conferência: `select * from dashboard_dia('2026-10-22');` deve mostrar bloqueados 220 / 38 / 41 / 8 (total 307), igual à planilha.
 
 ### Ajustes comuns
 - **Saldo inicial de bloqueados e feriados**: botão **Configurar** no Dashboard (só admin).
 - **Texto do e-mail aos fornecedores**: botão **Modelo do e-mail** (só admin). Variáveis: `{razao_social}`, `{cnpj}`, `{cidade}`, `{uf}`, `{usuario}`.
-- **Mês de referência**: no lançamento, "Conta no mês de" joga o registro para outro mês na média mensal (como a planilha fazia com cancelamentos do último dia do mês).
+- **Corrigir pedido**: no cartão, botão **Editar** em "Dados do pedido". Depois de liberado ou negado fica bloqueado; para corrigir, mova o cartão de volta para outra coluna.
+- **Vendedores**: botão **Vendedores** (todos incluem; editar/excluir só admin) ou "Não achou? Incluir vendedor" ao escolher o vendedor do pedido.
 
 | Arquivo | Função |
 |---|---|

@@ -7,9 +7,10 @@ type TopBarProps = {
   email: string;
   busca: string;
   onBuscaChange: (valor: string) => void;
+  onVendedoresChange: () => void;
 };
 
-export function TopBar({ email, busca, onBuscaChange }: TopBarProps) {
+export function TopBar({ email, busca, onBuscaChange, onVendedoresChange }: TopBarProps) {
   const navigate = useNavigate();
 
   return (
@@ -44,7 +45,7 @@ export function TopBar({ email, busca, onBuscaChange }: TopBarProps) {
       </div>
 
       <div className="flex items-center gap-3 text-sm">
-        <VendedoresButton />
+        <VendedoresButton onChange={onVendedoresChange} />
         <span className="hidden text-muted-foreground sm:inline">{email}</span>
 
         <button

@@ -3,10 +3,11 @@ import toast from "react-hot-toast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { PRIORIDADES, RESPONSAVEIS, type Vendedor } from "@/types";
+import { VendedorSelect } from "./VendedoresButton";
 
 const field = "w-full rounded-lg border bg-card px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring/30";
 
-const mascaraCnpj = (v: string) => {
+export const mascaraCnpj = (v: string) => {
   const d = v.replace(/\D/g, "").slice(0, 14);
   return d.replace(/^(\d{2})(\d)/, "$1.$2").replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3")
     .replace(/\.(\d{3})(\d)/, ".$1/$2").replace(/(\d{4})(\d)/, "$1-$2");
@@ -14,15 +15,15 @@ const mascaraCnpj = (v: string) => {
 
 const L = ({ children }: { children: React.ReactNode }) => <label className="label-caps mb-1 block">{children}</label>;
 
-export function NovoPedidoModal({ open, onClose, vendedores, onCreated }: {
+export function NovoPedidoModal({ open, onClose, vendedores, onCreated, onVendedorCriado }: {
   open: boolean; onClose: () => void; vendedores: Vendedor[]; onCreated: (id: string) => void;
+  onVendedorCriado: (v: Vendedor) => void;
 }) {
   const empty = { empresa: "09", numero_pedido: "", tipo: "Novo", prioridade: "normal", valor: "", vendedor_id: "", cidade: "", estado: "",
     responsavel: "Maiara", razao_social: "", cnpj: "", codigo_cliente: "" };
   const [f, setF] = useState(empty);
   const [saving, setSaving] = useState(false);
   const set = (k: keyof typeof empty) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
-  const vend = vendedores.find((v) => v.id === f.vendedor_id);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -62,11 +63,8 @@ export function NovoPedidoModal({ open, onClose, vendedores, onCreated }: {
           <div><L>Valor</L><input required inputMode="decimal" className={field} placeholder="45000,00" value={f.valor} onChange={set("valor")} /></div>
           <div><L>Responsável</L><select className={field} value={f.responsavel} onChange={set("responsavel")}>{RESPONSAVEIS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}</select></div>
           <div className="col-span-2"><L>Vendedor</L>
-            <select required className={field} value={f.vendedor_id} onChange={set("vendedor_id")}>
-              <option value="">Selecione…</option>
-              {vendedores.map((v) => <option key={v.id} value={v.id}>{v.nome} — {v.email}</option>)}
-            </select>
-            {vend && <p className="mt-1 text-xs text-muted-foreground">Os e-mails irão para {vend.email}</p>}
+            <VendedorSelect vendedores={vendedores} value={f.vendedor_id} onVendedorCriado={onVendedorCriado}
+              onChange={(id) => setF((x) => ({ ...x, vendedor_id: id }))} />
           </div>
           <div><L>Cidade</L><input required className={field} value={f.cidade} onChange={set("cidade")} /></div>
           <div><L>Estado</L><input required maxLength={2} className={`${field} uppercase`} value={f.estado} onChange={(e) => setF({ ...f, estado: e.target.value.toUpperCase() })} /></div>

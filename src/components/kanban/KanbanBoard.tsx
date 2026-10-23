@@ -40,11 +40,7 @@ export function KanbanBoard({
     const err = validarMovimento(destino, p);
 
     if (err) {
-      toast.error(
-        err === "Checklist incompleto"
-          ? "Checklist incompleto — valide todos os itens antes de liberar"
-          : err,
-      );
+      toast.error(err);
 
       if (destino === "negado") onOpen(p.id);
       return;

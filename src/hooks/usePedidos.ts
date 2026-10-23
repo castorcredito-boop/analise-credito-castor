@@ -41,6 +41,12 @@ export function usePedidos() {
           fetchOne((payload.new as { id: string }).id);
         } else {
           const n = payload.new as Pedido;
+          // Trocou o vendedor: busca de novo para trazer nome e e-mail certos.
+          setPedidos((prev) => {
+            const atual = prev.find((x) => x.id === n.id);
+            if (atual && atual.vendedor_id !== n.vendedor_id) fetchOne(n.id);
+            return prev;
+          });
           setPedidos((prev) => prev.map((x) => (x.id === n.id ? { ...x, ...n, vendedor: x.vendedor, checklist: x.checklist } : x)));
         }
       })
@@ -56,6 +62,11 @@ export function usePedidos() {
       .subscribe();
     return () => { supabase.removeChannel(channel); };
   }, [fetchOne]);
+
+  const recarregarVendedores = useCallback(async () => {
+    const { data } = await supabase.from("vendedores").select("*").order("nome");
+    if (data) setVendedores(data);
+  }, []);
 
   const patchLocal = useCallback((id: string, patch: Partial<Pedido>) => {
     setPedidos((prev) => prev.map((x) => (x.id === id ? { ...x, ...patch } : x)));
@@ -74,7 +85,7 @@ export function usePedidos() {
     return true;
   }, [patchLocal]);
 
-  return { pedidos, vendedores, loading, patchLocal, moverStatus, fetchOne };
+  return { pedidos, vendedores, loading, patchLocal, moverStatus, fetchOne, recarregarVendedores };
 }
 
 function stripRel(p: Partial<Pedido>) {

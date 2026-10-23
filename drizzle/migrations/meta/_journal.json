@@ -29,6 +29,13 @@
       "when": 1792700000001,
       "tag": "0003_importar_historico_dashboard",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1792700000002,
+      "tag": "0004_edicao_pedidos_vendedores",
+      "breakpoints": true
     }
   ]
 }
