@@ -143,6 +143,7 @@ export type Database = {
           cnpj: string | null
           codigo_cliente: string | null
           created_at: string | null
+          data_entrada_setor: string
           empresa: string
           estado: string
           historico_contraproposta: string | null
@@ -155,6 +156,7 @@ export type Database = {
           razao_social: string | null
           responsavel: string
           status_pipeline: string
+          status_desde: string
           tipo: string
           updated_at: string | null
           valor: number
@@ -165,6 +167,7 @@ export type Database = {
           cnpj?: string | null
           codigo_cliente?: string | null
           created_at?: string | null
+          data_entrada_setor?: string
           empresa: string
           estado: string
           historico_contraproposta?: string | null
@@ -177,6 +180,7 @@ export type Database = {
           razao_social?: string | null
           responsavel: string
           status_pipeline?: string
+          status_desde?: string
           tipo: string
           updated_at?: string | null
           valor: number
@@ -187,6 +191,7 @@ export type Database = {
           cnpj?: string | null
           codigo_cliente?: string | null
           created_at?: string | null
+          data_entrada_setor?: string
           empresa?: string
           estado?: string
           historico_contraproposta?: string | null
@@ -199,6 +204,7 @@ export type Database = {
           razao_social?: string | null
           responsavel?: string
           status_pipeline?: string
+          status_desde?: string
           tipo?: string
           updated_at?: string | null
           valor?: number

@@ -1,17 +1,21 @@
 import { useDraggable } from "@dnd-kit/core";
-import { AlertTriangle, MapPin } from "lucide-react";
+import { AlertTriangle, ArrowRight, Clock, MapPin } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { brl, itensAtuais } from "@/lib/rules";
-import { ITEM_ABBR, RESPONSAVEIS, type ChecklistItem, type Pedido } from "@/types";
+import {
+  diasNoSetor,
+  faixaDoPedido,
+  plural,
+  prontoParaAnalise,
+  diaMes,
+  FUNDO_FAIXA,
+  SELO_FAIXA,
+  tempoNaColuna,
+} from "@/lib/prazo";
+import { ITEM_ABBR, RESPONSAVEIS, STATUS_LABEL, type ChecklistItem, type Pedido } from "@/types";
 
 const pill = (c: ChecklistItem) =>
   c.validado ? "bg-success-soft text-success-ink" : c.recebido ? "bg-warning-soft text-warning-ink" : "bg-pending-soft text-pending-ink";
-
-const FUNDO: Record<string, string> = {
-  urgente: "bg-danger-soft border-destructive/40",
-  moderado: "bg-warning-soft border-warning/50",
-  normal: "bg-card",
-};
 
 export function CardBody({ pedido, dragging }: { pedido: Pedido; dragging?: boolean }) {
   const itens = itensAtuais(pedido.checklist);
@@ -19,9 +23,13 @@ export function CardBody({ pedido, dragging }: { pedido: Pedido; dragging?: bool
   const pct = obrig.length ? obrig.filter((c) => c.validado).length / obrig.length : 0;
   const bar = pct === 1 ? "bg-success" : pct > 0 ? "bg-warning" : "bg-border-strong";
   const resp = RESPONSAVEIS.find((r) => r.value === pedido.responsavel);
+  const faixa = faixaDoPedido(pedido);
+  const dias = diasNoSetor(pedido);
+  const coluna = tempoNaColuna(pedido.status_desde);
+  const pronto = prontoParaAnalise(pedido);
   return (
     <div className={cn("relative overflow-hidden rounded-lg border p-3 transition-all hover:border-border-strong hover:shadow-sm",
-      FUNDO[pedido.prioridade] ?? "bg-card", dragging && "rotate-2 opacity-80 shadow-xl")}>
+      faixa ? FUNDO_FAIXA[faixa] : "bg-card", dragging && "rotate-2 opacity-80 shadow-xl")}>
       <div className="flex items-center justify-between gap-2">
         <span className="font-bold">#{pedido.numero_pedido}</span>
         {pedido.prioridade !== "normal" && (
@@ -38,6 +46,27 @@ export function CardBody({ pedido, dragging }: { pedido: Pedido; dragging?: bool
         <span className="flex items-center gap-1"><MapPin className="h-3 w-3" />{pedido.cidade}/{pedido.estado}</span>
         {pedido.codigo_cliente && <span>Cód. {pedido.codigo_cliente}</span>}
       </div>
+      {pedido.data_entrada_setor && (
+        <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
+          <span className="text-muted-foreground">Entrada no setor {diaMes(pedido.data_entrada_setor)}</span>
+          <span title={faixa ? "Dias corridos no setor (prazo de 10 dias)" : "Dias que o pedido ficou no setor"}
+            className={cn("flex items-center gap-1 rounded-full px-2 py-0.5 font-bold",
+              faixa ? SELO_FAIXA[faixa] : "bg-muted text-muted-foreground")}>
+            <Clock className="h-3 w-3" />{plural(dias, "dia", "dias")}
+          </span>
+        </div>
+      )}
+      {coluna.texto && (
+        <div className={cn("mt-1 text-[11px]", coluna.parado ? "font-semibold text-destructive" : "text-muted-foreground")}>
+          {coluna.texto} em {STATUS_LABEL[pedido.status_pipeline]}
+        </div>
+      )}
+      {pronto && (
+        <div title="Referências comerciais e Documentos validados"
+          className="mt-1.5 flex items-center gap-1 rounded-md border border-success/60 bg-card px-2 py-1 text-[11px] font-semibold text-success-ink">
+          <ArrowRight className="h-3 w-3" /> Pronto para Analisando
+        </div>
+      )}
       <div className="mt-2 flex flex-wrap gap-1">
         {itens.map((c) => (
           <span key={c.id} title={`${c.item} — ${c.validado ? "validado" : c.recebido ? "recebido, a validar" : "não recebido"}`}

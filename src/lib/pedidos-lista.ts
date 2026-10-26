@@ -1,5 +1,6 @@
 /** Visão em lista dos pedidos: filtros, ordenação e exportação para planilha. */
 import { itensAtuais } from "@/lib/rules";
+import { diasNoSetor } from "@/lib/prazo";
 import type { Celula, Coluna } from "@/lib/planilha";
 import { PRIORIDADES, RESPONSAVEIS, STATUS_LABEL, type Pedido, type Status } from "@/types";
 
@@ -152,9 +153,10 @@ export const COLUNAS_PLANILHA: Coluna[] = [
   { titulo: "Status", largura: 18 },
   { titulo: "Checklist validado", largura: 12 },
   { titulo: "Itens pendentes", largura: 40 },
-  { titulo: "Motivo da recusa", largura: 36 },
   { titulo: "Observação", largura: 36 },
-  { titulo: "Entrada", largura: 17, formato: "dataHora" },
+  { titulo: "Entrada no setor", largura: 13, formato: "data" },
+  { titulo: "Dias no setor", largura: 11 },
+  { titulo: "Cadastro", largura: 17, formato: "dataHora" },
   { titulo: "Última atualização", largura: 17, formato: "dataHora" },
 ];
 
@@ -181,8 +183,9 @@ export function linhaPlanilha(p: Pedido): Celula[] {
     STATUS_LABEL[p.status_pipeline] ?? p.status_pipeline,
     total ? `${validados}/${total}` : "",
     pendentes,
-    p.motivo_recusa,
     p.observacao,
+    p.data_entrada_setor ? new Date(`${p.data_entrada_setor}T12:00:00`) : null,
+    p.data_entrada_setor ? diasNoSetor(p) : null,
     new Date(p.created_at),
     new Date(p.updated_at),
   ];

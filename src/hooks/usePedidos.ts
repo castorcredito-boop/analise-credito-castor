@@ -72,16 +72,16 @@ export function usePedidos() {
     setPedidos((prev) => prev.map((x) => (x.id === id ? { ...x, ...patch } : x)));
   }, []);
 
-  const moverStatus = useCallback(async (p: Pedido, novo: Status, userEmail: string, extra: Partial<Pedido> = {}) => {
-    const anterior = p.status_pipeline;
-    patchLocal(p.id, { status_pipeline: novo, ...extra });
+  // A linha do tempo (historico_status) é gravada pelo banco a cada troca de coluna.
+  const moverStatus = useCallback(async (p: Pedido, novo: Status, extra: Partial<Pedido> = {}) => {
+    const anterior = { status_pipeline: p.status_pipeline, status_desde: p.status_desde };
+    patchLocal(p.id, { status_pipeline: novo, status_desde: new Date().toISOString(), ...extra });
     const { error } = await supabase.from("pedidos").update({ status_pipeline: novo, ...stripRel(extra) }).eq("id", p.id);
     if (error) {
-      patchLocal(p.id, { status_pipeline: anterior });
+      patchLocal(p.id, anterior);
       toast.error(error.message || "Erro ao conectar. Tente novamente.");
       return false;
     }
-    await supabase.from("historico_status").insert({ pedido_id: p.id, status_anterior: anterior, status_novo: novo, alterado_por: userEmail });
     return true;
   }, [patchLocal]);
 

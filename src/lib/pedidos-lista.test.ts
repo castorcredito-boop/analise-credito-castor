@@ -26,6 +26,8 @@ const pedido = (x: Partial<Pedido>): Pedido => ({
   historico_contraproposta: null,
   created_at: "2026-10-01T12:00:00Z",
   updated_at: "2026-10-02T12:00:00Z",
+  data_entrada_setor: "2026-10-01",
+  status_desde: "2026-10-01T12:00:00Z",
   prioridade: "normal",
   razao_social: "Agropecuária Ação Ltda",
   cnpj: "11.222.333/0001-81",

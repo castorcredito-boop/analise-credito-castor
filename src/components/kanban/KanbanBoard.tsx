@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -7,9 +7,7 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import toast from "react-hot-toast";
 import { COLUMNS, type Pedido, type Status } from "@/types";
-import { validarMovimento } from "@/lib/rules";
 import { KanbanColumn } from "./KanbanColumn";
 import { CardBody } from "./KanbanCard";
 
@@ -28,6 +26,12 @@ export function KanbanBoard({
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
   );
   const [active, setActive] = useState<Pedido | null>(null);
+  // Redesenha a cada minuto para os contadores de tempo andarem sozinhos.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setTick((x) => x + 1), 60_000);
+    return () => clearInterval(t);
+  }, []);
 
   function handleEnd(e: DragEndEvent) {
     setActive(null);
@@ -36,15 +40,6 @@ export function KanbanBoard({
     const destino = e.over?.id as Status | undefined;
 
     if (!p || !destino || destino === p.status_pipeline) return;
-
-    const err = validarMovimento(destino, p);
-
-    if (err) {
-      toast.error(err);
-
-      if (destino === "negado") onOpen(p.id);
-      return;
-    }
 
     onMove(p, destino);
   }

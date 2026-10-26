@@ -15,21 +15,9 @@ export const checklistCompleto = (items: ChecklistItem[]) =>
 export const itensACobrar = (items: ChecklistItem[]) =>
   itensAtuais(items).filter((i) => i.obrigatorio && !i.recebido);
 
-export const motivoValido = (m: string | null | undefined) => (m ?? "").trim().length >= 10;
-
 /** Assunto padrão dos e-mails: "Codigo: 999999 - Razão social: XXXX". */
 export const assuntoEmail = (codigo: string | null | undefined, razao: string | null | undefined, numero: string) =>
   codigo || razao ? `Codigo: ${codigo || "-"} - Razão social: ${razao || "-"}` : `Pedido ${numero}`;
-
-/** Returns an error message if moving to `destino` is not allowed, otherwise null.
- *  Liberar não exige o checklist completo; negar exige o motivo. */
-export function validarMovimento(
-  destino: Status,
-  pedido: { motivo_recusa: string | null },
-): string | null {
-  if (destino === "negado" && !motivoValido(pedido.motivo_recusa)) return "Preencha o motivo antes de negar";
-  return null;
-}
 
 /** Liberado ou negado: dados e checklist ficam bloqueados (volte o cartão de coluna para corrigir). */
 export const pedidoBloqueado = (status: Status) => status === "liberado" || status === "negado";
