@@ -16,7 +16,6 @@ export const Route = createFileRoute("/login")({
 
 function LoginPage() {
   const navigate = useNavigate();
-  const [mode, setMode] = useState<"in" | "up">("in");
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
   const [busy, setBusy] = useState(false);
@@ -24,18 +23,10 @@ function LoginPage() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    if (mode === "in") {
-      const { error } = await supabase.auth.signInWithPassword({ email, password: senha });
-      setBusy(false);
-      if (error) { toast.error("Credenciais inválidas"); return; }
-      navigate({ to: "/inicio" });
-    } else {
-      const { error } = await supabase.auth.signUp({ email, password: senha, options: { emailRedirectTo: window.location.origin + "/kanban" } });
-      setBusy(false);
-      if (error) { toast.error(error.message); return; }
-      toast.success("Conta criada. Confirme pelo link enviado ao seu e-mail.");
-      setMode("in");
-    }
+    const { error } = await supabase.auth.signInWithPassword({ email, password: senha });
+    setBusy(false);
+    if (error) { toast.error("Credenciais inválidas"); return; }
+    navigate({ to: "/inicio" });
   }
 
   const field = "w-full rounded-lg border bg-card px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring/30";
@@ -50,11 +41,9 @@ function LoginPage() {
           <div><label className="label-caps mb-1 block">E-mail</label><input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className={field} /></div>
           <div><label className="label-caps mb-1 block">Senha</label><input type="password" required minLength={6} value={senha} onChange={(e) => setSenha(e.target.value)} className={field} /></div>
           <button disabled={busy} className="w-full rounded-lg bg-primary py-2 text-sm font-medium text-primary-foreground disabled:opacity-60">
-            {busy ? "Aguarde…" : mode === "in" ? "Entrar" : "Criar conta"}
+            {busy ? "Aguarde…" : "Entrar"}
           </button>
-          <button type="button" onClick={() => setMode(mode === "in" ? "up" : "in")} className="w-full text-xs text-muted-foreground hover:text-foreground">
-            {mode === "in" ? "Primeiro acesso? Criar conta" : "Já tenho conta"}
-          </button>
+          <p className="text-center text-xs text-muted-foreground">Sem acesso? Peça ao administrador da ferramenta.</p>
         </form>
       </div>
     </div>

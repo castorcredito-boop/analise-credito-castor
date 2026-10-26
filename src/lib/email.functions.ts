@@ -68,11 +68,9 @@ export const enviarNegativa = createServerFn({ method: "POST" })
     const sb = context.supabase;
     const { data: p, error } = await sb.from("pedidos").select("*, vendedor:vendedores(*)").eq("id", data.pedidoId).single();
     if (error || !p) throw new Error("Pedido não encontrado");
-    if ((p.motivo_recusa ?? "").trim().length < 10) throw new Error("Preencha o motivo antes de negar");
     const html = layout("#FEF2F2", "#DC2626", "Crédito Não Aprovado",
       `<p>Olá ${esc(p.vendedor!.nome)},</p><p>Informamos o resultado da análise de crédito do pedido abaixo.</p>${tabela(p)}
-      <div style="background:#FEE2E2;border:1px solid #DC2626;border-radius:6px;padding:12px;margin:12px 0"><strong style="color:#DC2626">Motivo:</strong><p style="margin:6px 0 0">${esc(p.motivo_recusa!)}</p></div>
-      <p>Para solicitar reavaliação com novas informações, entre em contato com a equipe de análise.</p>`);
+      <p>Para saber mais ou solicitar reavaliação com novas informações, entre em contato com a equipe de análise.</p>`);
     const status = await enviar(p.vendedor!.email, assuntoEmail(p.codigo_cliente, p.razao_social, p.numero_pedido), html);
     await sb.from("emails_log").insert({ pedido_id: p.id, tipo_email: "negativa_credito", destinatario: p.vendedor!.email, status_envio: status });
     return { status, email: p.vendedor!.email };

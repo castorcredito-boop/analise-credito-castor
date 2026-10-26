@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { validarMovimento, checklistCompleto, itensACobrar, assuntoEmail, COOLDOWN_MS, pedidoBloqueado } from "./rules";
+import { checklistCompleto, itensACobrar, assuntoEmail, COOLDOWN_MS, pedidoBloqueado } from "./rules";
 import type { ChecklistItem } from "@/types";
 
 const item = (n: string, recebido: boolean, validado: boolean, obrigatorio = true): ChecklistItem => ({
@@ -7,12 +7,7 @@ const item = (n: string, recebido: boolean, validado: boolean, obrigatorio = tru
 });
 
 describe("regras", () => {
-  it("bloqueia negar sem motivo de 10 caracteres", () => {
-    expect(validarMovimento("negado", { motivo_recusa: "curto" })).toBe("Preencha o motivo antes de negar");
-    expect(validarMovimento("negado", { motivo_recusa: "motivo suficiente" })).toBeNull();
-  });
   it("liberar não exige o checklist validado", () => {
-    expect(validarMovimento("liberado", { motivo_recusa: null })).toBeNull();
     expect(checklistCompleto([item("Banco", true, true), item("Documentos", true, false)])).toBe(false);
     expect(checklistCompleto([item("Banco", true, true), item("Documentos", true, true)])).toBe(true);
   });

@@ -16,6 +16,10 @@ export interface Pedido {
   historico_contraproposta: string | null; created_at: string; updated_at: string;
   prioridade: Prioridade; razao_social: string | null; cnpj: string | null;
   codigo_cliente: string | null; observacao: string | null;
+  /** AAAA-MM-DD: dia em que o pedido chegou ao setor (prazo de 10 dias corridos a partir dele). */
+  data_entrada_setor: string;
+  /** Quando o pedido entrou na coluna atual. */
+  status_desde: string;
   vendedor?: Vendedor | null | undefined; checklist: ChecklistItem[];
 }
 

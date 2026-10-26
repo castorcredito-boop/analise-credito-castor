@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Download, LayoutGrid, List, Plus } from "lucide-react";
+import { ArrowRight, Download, LayoutGrid, List, Plus } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
 import { StatsRow } from "@/components/layout/StatsRow";
 import { KanbanBoard } from "@/components/kanban/KanbanBoard";
@@ -11,6 +11,7 @@ import { usePedidos } from "@/hooks/usePedidos";
 import { useUserEmail } from "@/hooks/useAuth";
 import { cn } from "@/lib/utils";
 import { baixarXlsx } from "@/lib/planilha";
+import { prontoParaAnalise } from "@/lib/prazo";
 import {
   COLUNAS_PLANILHA,
   FILTROS_VAZIOS,
@@ -96,6 +97,7 @@ function KanbanPage() {
   }
 
   const aberto = pedidos.find((p) => p.id === openId) ?? null;
+  const prontos = pedidos.filter(prontoParaAnalise);
 
   const chips = [{ value: "Todos" as const, label: "Todos" }, ...RESPONSAVEIS];
 
@@ -176,6 +178,27 @@ function KanbanPage() {
         </div>
       </div>
 
+      {prontos.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b bg-success-soft px-4 py-1.5 text-sm text-success-ink">
+          <ArrowRight className="h-4 w-4 shrink-0" />
+          <span>
+            <b>Janne e Maiara:</b>{" "}
+            {prontos.length === 1
+              ? "1 pedido em Em preparação já tem referências comerciais e documentos validados e pode ir para Analisando:"
+              : `${prontos.length} pedidos em Em preparação já têm referências comerciais e documentos validados e podem ir para Analisando:`}
+          </span>
+          {prontos.map((p) => (
+            <button
+              key={p.id}
+              onClick={() => setOpenId(p.id)}
+              className="rounded-full border border-success/60 bg-card px-2 py-0.5 text-xs font-semibold hover:bg-accent"
+            >
+              #{p.numero_pedido}
+            </button>
+          ))}
+        </div>
+      )}
+
       {modo === "lista" ? (
         <>
           <FiltrosLista
@@ -197,14 +220,13 @@ function KanbanPage() {
           pedidos={visiveis}
           loading={loading}
           onOpen={setOpenId}
-          onMove={(p, d) => moverStatus(p, d, email)}
+          onMove={(p, d) => moverStatus(p, d)}
         />
       )}
 
       <PedidoModal
         pedido={aberto}
         onClose={() => setOpenId(null)}
-        userEmail={email}
         patchLocal={patchLocal}
         moverStatus={moverStatus}
         vendedores={vendedores}

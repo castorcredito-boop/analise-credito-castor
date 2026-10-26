@@ -1,10 +1,21 @@
 import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
-import { AlertTriangle, Check, Loader2, Lock, Mail, MapPin, Pencil, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, Clock, Loader2, Lock, Mail, MapPin, Pencil, Trash2 } from "lucide-react";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { mascaraCnpj } from "./NovoPedidoModal";
 import { VendedorSelect } from "./VendedoresButton";
+import { HistoricoCliente } from "@/components/pedido/HistoricoCliente";
+import { LinhaDoTempo } from "@/components/pedido/LinhaDoTempo";
+import {
+  diasNoSetor,
+  faixaDoPedido,
+  plural,
+  PRAZO_SETOR_DIAS,
+  prontoParaAnalise,
+  SELO_FAIXA,
+  tempoNaColuna,
+} from "@/lib/prazo";
 import { supabase } from "@/integrations/supabase/client";
 import { enviarNegativa } from "@/lib/email.functions";
 import {
@@ -14,7 +25,6 @@ import {
   COOLDOWN_MS,
   itensACobrar,
   itensAtuais,
-  motivoValido,
   pedidoBloqueado,
 } from "@/lib/rules";
 import { cn } from "@/lib/utils";
@@ -45,6 +55,7 @@ type Dados = {
   vendedor_id: string;
   cidade: string;
   estado: string;
+  data_entrada_setor: string;
 };
 
 const dadosDe = (p: Pedido): Dados => ({
@@ -58,6 +69,7 @@ const dadosDe = (p: Pedido): Dados => ({
   vendedor_id: p.vendedor_id,
   cidade: p.cidade,
   estado: p.estado,
+  data_entrada_setor: p.data_entrada_setor,
 });
 
 const cooldowns = new Map<string, number>();
@@ -67,7 +79,6 @@ const LEVANTAMENTO = new Set(["Referências comerciais", "Banco"]);
 export function PedidoModal({
   pedido,
   onClose,
-  userEmail,
   patchLocal,
   moverStatus,
   vendedores,
@@ -75,17 +86,13 @@ export function PedidoModal({
 }: {
   pedido: Pedido | null;
   onClose: () => void;
-  userEmail: string;
   patchLocal: (id: string, p: Partial<Pedido>) => void;
-  moverStatus: (p: Pedido, s: Status, email: string, extra?: Partial<Pedido>) => Promise<boolean>;
+  moverStatus: (p: Pedido, s: Status, extra?: Partial<Pedido>) => Promise<boolean>;
   vendedores: Vendedor[];
   onVendedorCriado: (v: Vendedor) => void;
 }) {
   const isAdmin = useIsAdmin();
-  const [motivo, setMotivo] = useState("");
-  const [contra, setContra] = useState("");
   const [obs, setObs] = useState("");
-  const [motivoErr, setMotivoErr] = useState("");
   const [savingItem, setSavingItem] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [now, setNow] = useState(Date.now());
@@ -98,10 +105,7 @@ export function PedidoModal({
   useEffect(() => {
     if (!pedido) return;
 
-    setMotivo(pedido.motivo_recusa ?? "");
-    setContra(pedido.historico_contraproposta ?? "");
     setObs(pedido.observacao ?? "");
-    setMotivoErr("");
     setEditando(false);
   }, [pid]);
 
@@ -119,6 +123,10 @@ export function PedidoModal({
   const coolLeft = Math.max(0, (cooldowns.get(p.id) ?? 0) - now);
   const idx = COLUMNS.findIndex((c) => c.id === p.status_pipeline);
   const bloqueado = pedidoBloqueado(p.status_pipeline);
+  const faixa = faixaDoPedido(p);
+  const dias = diasNoSetor(p);
+  const naColuna = tempoNaColuna(p.status_desde);
+  const pronto = prontoParaAnalise(p);
   const setDado =
     (k: keyof Dados) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
       setDados((d) => (d ? { ...d, [k]: e.target.value } : d));
@@ -144,6 +152,10 @@ export function PedidoModal({
       toast.error("CNPJ deve ter 14 dígitos");
       return;
     }
+    if (!dados.data_entrada_setor) {
+      toast.error("Informe a data de entrada no setor");
+      return;
+    }
     if (dados.estado.trim().length !== 2) {
       toast.error("Estado deve ter 2 letras");
       return;
@@ -159,6 +171,7 @@ export function PedidoModal({
       vendedor_id: dados.vendedor_id,
       cidade: dados.cidade.trim(),
       estado: dados.estado.trim().toUpperCase(),
+      data_entrada_setor: dados.data_entrada_setor,
     };
     setSalvandoDados(true);
     const { error } = await supabase.from("pedidos").update(patch).eq("id", p.id);
@@ -249,11 +262,7 @@ export function PedidoModal({
   }
 
   async function salvar() {
-    const patch = {
-      motivo_recusa: motivo || null,
-      historico_contraproposta: contra || null,
-      observacao: obs || null,
-    };
+    const patch = { observacao: obs || null };
 
     const { error } = await supabase.from("pedidos").update(patch).eq("id", p.id);
 
@@ -267,18 +276,7 @@ export function PedidoModal({
   }
 
   async function negar() {
-    if (!motivoValido(motivo)) {
-      setMotivoErr("Preencha o motivo antes de negar");
-      return;
-    }
-
-    setMotivoErr("");
-
-    const ok = await moverStatus(p, "negado", userEmail, {
-      motivo_recusa: motivo,
-      historico_contraproposta: contra || null,
-      observacao: obs || null,
-    });
+    const ok = await moverStatus(p, "negado", { observacao: obs || null });
 
     if (!ok) return;
 
@@ -322,7 +320,7 @@ export function PedidoModal({
   }
 
   async function liberar() {
-    if (await moverStatus(p, "liberado", userEmail)) {
+    if (await moverStatus(p, "liberado", { observacao: obs || null })) {
       toast.success("Crédito liberado");
       onClose();
     }
@@ -464,6 +462,15 @@ export function PedidoModal({
                       onChange={(e) => setDados({ ...dados, estado: e.target.value.toUpperCase() })}
                     />
                   </label>
+                  <label>
+                    <span className="label-caps">Entrada no setor</span>
+                    <input
+                      type="date"
+                      className={campo}
+                      value={dados.data_entrada_setor}
+                      onChange={setDado("data_entrada_setor")}
+                    />
+                  </label>
                   <div className="col-span-2">
                     <span className="label-caps">Vendedor</span>
                     <VendedorSelect
@@ -536,6 +543,26 @@ export function PedidoModal({
                       <div className="text-xs text-muted-foreground">{p.vendedor?.email}</div>
                     </div>
                   </div>
+
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="label-caps">Entrada no setor</span>
+                    <span>{new Date(`${p.data_entrada_setor}T12:00:00`).toLocaleDateString("pt-BR")}</span>
+                    <span
+                      title={`Prazo de ${PRAZO_SETOR_DIAS} dias corridos`}
+                      className={cn(
+                        "flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold",
+                        faixa ? SELO_FAIXA[faixa] : "bg-muted text-muted-foreground",
+                      )}
+                    >
+                      <Clock className="h-3 w-3" />
+                      {plural(dias, "dia", "dias")} no setor
+                    </span>
+                  </div>
+                  {naColuna.texto && (
+                    <div className={cn("text-xs", naColuna.parado ? "font-semibold text-destructive" : "text-muted-foreground")}>
+                      Em {STATUS_LABEL[p.status_pipeline]} {naColuna.texto}
+                    </div>
+                  )}
                 </>
               )}
 
@@ -652,46 +679,32 @@ export function PedidoModal({
 
               {p.status_pipeline === "alcada_1" && (
                 <button
-                  onClick={() => moverStatus(p, "alcada_2", userEmail)}
+                  onClick={() => moverStatus(p, "alcada_2")}
                   className="mt-3 w-full rounded-lg bg-col-a2 px-3 py-2 text-sm font-medium hover:opacity-90"
                 >
                   Enviar para Gerência/Direção
                 </button>
               )}
+
+              {pronto && (
+                <div className="mt-3 rounded-lg border border-success/60 bg-success-soft p-3 text-sm text-success-ink">
+                  <p>
+                    <b>Sugestão:</b> referências comerciais e documentos já estão validados. Este pedido pode ir
+                    para Analisando.
+                  </p>
+                  <button
+                    onClick={() => moverStatus(p, "alcada_1")}
+                    className="mt-2 flex items-center gap-1 rounded-lg bg-success px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
+                  >
+                    <ArrowRight className="h-4 w-4" /> Mover para Analisando
+                  </button>
+                </div>
+              )}
             </section>
 
             <section className="space-y-2">
-              <h3 className="text-sm font-semibold">Motivo / Contraproposta</h3>
-
-              <label className="label-caps block">Motivo de recusa</label>
-              <textarea
-                readOnly={bloqueado}
-                value={motivo}
-                onChange={(e) => {
-                  setMotivo(e.target.value);
-                  setMotivoErr("");
-                }}
-                rows={3}
-                className={cn(
-                  "w-full rounded-lg border bg-card p-2 text-sm",
-                  motivoErr && "border-destructive",
-                  bloqueado && "bg-muted",
-                )}
-              />
-
-              {motivoErr && <p className="text-xs text-destructive">{motivoErr}</p>}
-
-              <label className="label-caps block">Histórico / Contraproposta</label>
-              <textarea
-                readOnly={bloqueado}
-                value={contra}
-                onChange={(e) => setContra(e.target.value)}
-                rows={3}
-                className={cn(
-                  "w-full rounded-lg border bg-card p-2 text-sm",
-                  bloqueado && "bg-muted",
-                )}
-              />
+              <h3 className="text-sm font-semibold">Linha do tempo</h3>
+              <LinhaDoTempo pedido={p} />
             </section>
 
             <section className="space-y-2">
@@ -700,14 +713,16 @@ export function PedidoModal({
                 readOnly={bloqueado}
                 value={obs}
                 onChange={(e) => setObs(e.target.value)}
-                rows={4}
-                placeholder="Anotações internas sobre este pedido…"
+                rows={9}
+                placeholder="Anotações sobre este pedido, inclusive o motivo se for negado…"
                 className={cn(
                   "w-full rounded-lg border bg-card p-2 text-sm",
                   bloqueado && "bg-muted",
                 )}
               />
             </section>
+
+            <HistoricoCliente cnpj={p.cnpj} codigo={p.codigo_cliente} excluirId={p.id} />
           </div>
         </div>
 
