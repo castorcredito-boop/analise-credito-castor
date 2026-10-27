@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import { Pencil, Plus, Trash2, Users } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -9,7 +9,70 @@ type V = { id: string; nome: string; email: string };
 const field = "w-full rounded-lg border bg-card px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring/30";
 const emailOk = (e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
-/** Botão "Vendedores" (somente admin) que abre o cadastro de vendedores. */
+/** Componente seletor de vendedor usado no PedidoModal e no NovoPedidoModal */
+export function VendedorSelect({
+  value,
+  onChange,
+  onValueChange,
+  vendedores,
+  className,
+  required,
+  disabled,
+  placeholder = "Selecione o vendedor…",
+  ...props
+}: {
+  value?: string;
+  onChange?: (e: React.ChangeEvent<HTMLSelectElement>) => void;
+  onValueChange?: (val: string) => void;
+  vendedores?: { id: string; nome: string; email?: string }[];
+  className?: string;
+  required?: boolean;
+  disabled?: boolean;
+  placeholder?: string;
+  [key: string]: any;
+}) {
+  const [lista, setLista] = useState<{ id: string; nome: string; email?: string }[]>(vendedores ?? []);
+
+  useEffect(() => {
+    if (vendedores && vendedores.length > 0) {
+      setLista(vendedores);
+      return;
+    }
+    supabase
+      .from("vendedores")
+      .select("id, nome, email")
+      .order("nome")
+      .then(({ data }) => {
+        if (data) setLista(data);
+      });
+  }, [vendedores]);
+
+  const handleChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const val = e.target.value;
+    if (onValueChange) onValueChange(val);
+    if (onChange) onChange(e);
+  };
+
+  return (
+    <select
+      value={value ?? ""}
+      onChange={handleChange}
+      required={required}
+      disabled={disabled}
+      className={className ?? field}
+      {...props}
+    >
+      <option value="">{placeholder}</option>
+      {lista.map((v) => (
+        <option key={v.id} value={v.id}>
+          {v.nome} {v.email ? `— ${v.email}` : ""}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** Botão "Vendedores" (visível apenas para admin) que abre o gerenciamento */
 export function VendedoresButton() {
   const isAdmin = useIsAdmin();
   const [open, setOpen] = useState(false);
