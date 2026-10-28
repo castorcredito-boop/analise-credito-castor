@@ -113,9 +113,16 @@ export function NovoPedidoModal({ open, onClose, vendedores, onCreated, onVended
           <div><L>Operação</L><select className={field} value={f.tipo} onChange={set("tipo")}><option>Novo</option><option>Renovação</option></select></div>
           <div><L>Valor</L><input required inputMode="decimal" className={field} placeholder="45000,00" value={f.valor} onChange={set("valor")} /></div>
           <div><L>Responsável</L><select className={field} value={f.responsavel} onChange={set("responsavel")}>{RESPONSAVEIS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}</select></div>
-          <div className="col-span-2"><L>Vendedor</L>
-            <VendedorSelect vendedores={vendedores} value={f.vendedor_id} onVendedorCriado={onVendedorCriado}
-              onChange={(id) => setF((x) => ({ ...x, vendedor_id: id }))} />
+          <div className="col-span-2">
+           <span className="label-caps">Vendedor</span>
+            <VendedorSelect
+              className={campo}
+              vendedores={vendedores}
+              value={dados.vendedor_id}
+             // Ajuste para garantir que o ID seja atribuído corretamente ao estado 'dados':
+              onChange={(id) => setDados((d) => (d ? { ...d, vendedor_id: id } : d))}
+               onVendedorCriado={onVendedorCriado}
+           />
           </div>
           <div><L>Cidade</L><input required className={field} value={f.cidade} onChange={set("cidade")} /></div>
           <div><L>Estado</L><input required maxLength={2} className={`${field} uppercase`} value={f.estado} onChange={(e) => setF({ ...f, estado: e.target.value.toUpperCase() })} /></div>
