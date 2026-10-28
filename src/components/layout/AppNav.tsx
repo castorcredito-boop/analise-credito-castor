@@ -4,7 +4,7 @@ import { BarChart3, Building2, ClipboardList, Home, KanbanSquare, Mail } from "l
 export const ABAS = [
   { to: "/inicio", label: "Início", icon: Home },
   { to: "/kanban", label: "Análise de crédito", icon: KanbanSquare },
-  { to: "/pedidos", label: "Pedidos em aberto", icon: ClipboardList },
+  { to: "/pendencias", label: "Pedidos em aberto", icon: ClipboardList },
   { to: "/dashboard", label: "Dashboard", icon: BarChart3 },
   { to: "/cnpjs", label: "CNPJs", icon: Building2 },
   { to: "/informacoes-comerciais", label: "Informações comerciais", icon: Mail },
