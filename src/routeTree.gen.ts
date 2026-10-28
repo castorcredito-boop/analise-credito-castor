@@ -12,11 +12,8 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as LoginRouteImport } from './routes/login'
-import { Route as AuthenticatedCnpjsRouteImport } from './routes/_authenticated/cnpjs'
-import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
-import { Route as AuthenticatedInformacoesComerciaisRouteImport } from './routes/_authenticated/informacoes-comerciais'
-import { Route as AuthenticatedInicioRouteImport } from './routes/_authenticated/inicio'
 import { Route as AuthenticatedKanbanRouteImport } from './routes/_authenticated/kanban'
+import { Route as AuthenticatedPendenciasRouteImport } from './routes/_authenticated/pendencias'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -32,91 +29,49 @@ const LoginRoute = LoginRouteImport.update({
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthenticatedCnpjsRoute = AuthenticatedCnpjsRouteImport.update({
-  id: '/cnpjs',
-  path: '/cnpjs',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedDashboardRoute = AuthenticatedDashboardRouteImport.update({
-  id: '/dashboard',
-  path: '/dashboard',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedInformacoesComerciaisRoute =
-  AuthenticatedInformacoesComerciaisRouteImport.update({
-    id: '/informacoes-comerciais',
-    path: '/informacoes-comerciais',
-    getParentRoute: () => AuthenticatedRouteRoute,
-  } as any)
-const AuthenticatedInicioRoute = AuthenticatedInicioRouteImport.update({
-  id: '/inicio',
-  path: '/inicio',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
 const AuthenticatedKanbanRoute = AuthenticatedKanbanRouteImport.update({
   id: '/kanban',
   path: '/kanban',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPendenciasRoute = AuthenticatedPendenciasRouteImport.update({
+  id: '/pendencias',
+  path: '/pendencias',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
-  '/cnpjs': typeof AuthenticatedCnpjsRoute
-  '/dashboard': typeof AuthenticatedDashboardRoute
-  '/informacoes-comerciais': typeof AuthenticatedInformacoesComerciaisRoute
-  '/inicio': typeof AuthenticatedInicioRoute
   '/kanban': typeof AuthenticatedKanbanRoute
+  '/pendencias': typeof AuthenticatedPendenciasRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
-  '/cnpjs': typeof AuthenticatedCnpjsRoute
-  '/dashboard': typeof AuthenticatedDashboardRoute
-  '/informacoes-comerciais': typeof AuthenticatedInformacoesComerciaisRoute
-  '/inicio': typeof AuthenticatedInicioRoute
   '/kanban': typeof AuthenticatedKanbanRoute
+  '/pendencias': typeof AuthenticatedPendenciasRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/login': typeof LoginRoute
-  '/_authenticated/cnpjs': typeof AuthenticatedCnpjsRoute
-  '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
-  '/_authenticated/informacoes-comerciais': typeof AuthenticatedInformacoesComerciaisRoute
-  '/_authenticated/inicio': typeof AuthenticatedInicioRoute
   '/_authenticated/kanban': typeof AuthenticatedKanbanRoute
+  '/_authenticated/pendencias': typeof AuthenticatedPendenciasRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths:
-    | '/'
-    | '/login'
-    | '/cnpjs'
-    | '/dashboard'
-    | '/informacoes-comerciais'
-    | '/inicio'
-    | '/kanban'
+  fullPaths: '/' | '/login' | '/kanban' | '/pendencias'
   fileRoutesByTo: FileRoutesByTo
-  to:
-    | '/'
-    | '/login'
-    | '/cnpjs'
-    | '/dashboard'
-    | '/informacoes-comerciais'
-    | '/inicio'
-    | '/kanban'
+  to: '/' | '/login' | '/kanban' | '/pendencias'
   id:
     | '__root__'
     | '/'
     | '/_authenticated'
     | '/login'
-    | '/_authenticated/cnpjs'
-    | '/_authenticated/dashboard'
-    | '/_authenticated/informacoes-comerciais'
-    | '/_authenticated/inicio'
     | '/_authenticated/kanban'
+    | '/_authenticated/pendencias'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -148,34 +103,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_authenticated/cnpjs': {
-      id: '/_authenticated/cnpjs'
-      path: '/cnpjs'
-      fullPath: '/cnpjs'
-      preLoaderRoute: typeof AuthenticatedCnpjsRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/dashboard': {
-      id: '/_authenticated/dashboard'
-      path: '/dashboard'
-      fullPath: '/dashboard'
-      preLoaderRoute: typeof AuthenticatedDashboardRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/informacoes-comerciais': {
-      id: '/_authenticated/informacoes-comerciais'
-      path: '/informacoes-comerciais'
-      fullPath: '/informacoes-comerciais'
-      preLoaderRoute: typeof AuthenticatedInformacoesComerciaisRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/inicio': {
-      id: '/_authenticated/inicio'
-      path: '/inicio'
-      fullPath: '/inicio'
-      preLoaderRoute: typeof AuthenticatedInicioRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
     '/_authenticated/kanban': {
       id: '/_authenticated/kanban'
       path: '/kanban'
@@ -183,24 +110,24 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedKanbanRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/pendencias': {
+      id: '/_authenticated/pendencias'
+      path: '/pendencias'
+      fullPath: '/pendencias'
+      preLoaderRoute: typeof AuthenticatedPendenciasRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
   }
 }
 
 interface AuthenticatedRouteRouteChildren {
-  AuthenticatedCnpjsRoute: typeof AuthenticatedCnpjsRoute
-  AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
-  AuthenticatedInformacoesComerciaisRoute: typeof AuthenticatedInformacoesComerciaisRoute
-  AuthenticatedInicioRoute: typeof AuthenticatedInicioRoute
   AuthenticatedKanbanRoute: typeof AuthenticatedKanbanRoute
+  AuthenticatedPendenciasRoute: typeof AuthenticatedPendenciasRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
-  AuthenticatedCnpjsRoute: AuthenticatedCnpjsRoute,
-  AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
-  AuthenticatedInformacoesComerciaisRoute:
-    AuthenticatedInformacoesComerciaisRoute,
-  AuthenticatedInicioRoute: AuthenticatedInicioRoute,
   AuthenticatedKanbanRoute: AuthenticatedKanbanRoute,
+  AuthenticatedPendenciasRoute: AuthenticatedPendenciasRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =
