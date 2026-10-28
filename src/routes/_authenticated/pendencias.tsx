@@ -1,11 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ClipboardPaste, Mail, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import type { Vendedor } from "@/types";
 import {
-  diasEmAberto, montarEmail, parseColado, tipoDe,
+  BOOKMARKLET, diasEmAberto, montarEmail, parseColado, tipoDe,
   type Pendencia, type TipoPendencia,
 } from "@/lib/pendencias";
 
@@ -44,10 +44,18 @@ function PendenciasPage() {
     supabase.from("vendedores").select("*").order("nome").then(({ data }) => setVendedores(data ?? []));
   }, []);
 
-  function importar() {
-    const r = parseColado(texto);
+  const favRef = useRef<HTMLAnchorElement>(null);
+  useEffect(() => { favRef.current?.setAttribute("href", BOOKMARKLET); }, [colar]);
+
+  async function colarDoPainel() {
+    try { importar(await navigator.clipboard.readText()); }
+    catch { alert("Não consegui ler a área de transferência. Cole com Ctrl + V no campo abaixo."); setColar(true); }
+  }
+
+  function importar(bruto = texto) {
+    const r = parseColado(bruto);
     if (!r.length) { alert("Não encontrei pedidos. Copie a tabela inteira, incluindo a linha de títulos."); return; }
-    localStorage.setItem(KEY, texto);
+    localStorage.setItem(KEY, bruto);
     setLista(r); setTexto(""); setColar(false);
   }
 
@@ -80,18 +88,26 @@ function PendenciasPage() {
           </Link>
           <span className="font-semibold">Pedidos em aberto</span>
         </div>
-        <button onClick={() => setColar((x) => !x)} className="flex items-center gap-1 rounded-lg bg-primary px-3 py-1 text-sm font-medium text-primary-foreground hover:opacity-90">
-          <ClipboardPaste className="h-4 w-4" /> Atualizar lista
+        <div className="flex gap-2">
+        <button onClick={colarDoPainel} className="flex items-center gap-1 rounded-lg border px-3 py-1 text-sm font-medium hover:bg-accent">
+          <ClipboardPaste className="h-4 w-4" /> Colar do painel
         </button>
+        <button onClick={() => setColar((x) => !x)} className="flex items-center gap-1 rounded-lg bg-primary px-3 py-1 text-sm font-medium text-primary-foreground hover:opacity-90">
+          Atualizar lista
+        </button>
+        </div>
       </header>
 
       {colar && (
         <div className="space-y-2 border-b bg-muted p-4">
-          <p className="text-sm">No sistema interno, selecione a tabela inteira (com a linha de títulos), copie com <b>Ctrl + C</b> e cole abaixo com <b>Ctrl + V</b>.</p>
+          <p className="text-sm"><b>Uma vez só:</b> arraste este botão para a barra de favoritos do Chrome →{" "}
+            <a ref={favRef} onClick={(e) => e.preventDefault()} className="rounded-lg bg-warning px-2 py-0.5 font-semibold text-foreground">Copiar pedidos Castor</a>
+            . Depois, no painel (inicial.php), espere carregar tudo, clique nesse favorito e aqui clique em <b>Colar do painel</b>.</p>
+          <p className="text-sm">Ou, no sistema interno, selecione a tabela inteira (com a linha de títulos), copie com <b>Ctrl + C</b> e cole abaixo com <b>Ctrl + V</b>.</p>
           <textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={6}
             className="w-full rounded-lg border bg-card p-2 font-mono text-xs" placeholder="Cole aqui a tabela de pedidos..." />
           <div className="flex gap-2">
-            <button onClick={importar} className="rounded-lg bg-primary px-3 py-1 text-sm font-medium text-primary-foreground">Importar</button>
+            <button onClick={() => importar()} className="rounded-lg bg-primary px-3 py-1 text-sm font-medium text-primary-foreground">Importar</button>
             {lista.length > 0 && (
               <button onClick={() => { localStorage.removeItem(KEY); setLista([]); }} className="flex items-center gap-1 rounded-lg border px-3 py-1 text-sm text-destructive">
                 <Trash2 className="h-3.5 w-3.5" /> Limpar lista atual
