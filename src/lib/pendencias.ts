@@ -24,7 +24,7 @@ const CAMPOS: [keyof Pendencia, RegExp][] = [
   ["pedido", /pedido|^ped/],
   ["emissao", /emissao|^data|dt/],
   ["motivo", /motivo|^mot/],
-  ["pagamento", /pagamento|condicao|cond|forma|bandeira|marca/],
+  ["pagamento", /pagamento|condicao|cond|forma|bandeira/],
   ["vendedor", /vendedor|repres/],
   ["valor", /valor|total/],
 ];
@@ -47,12 +47,17 @@ export function parseColado(texto: string): Pendencia[] {
     const i = cab.findIndex((h, j) => re.test(h) && !Object.values(idx).includes(j));
     if (i >= 0) idx[campo] = i;
   }
+  // Painel Castor: "Cliente" = código e "Nome Cliente" = razão social.
+  const nomeCli = cab.findIndex((h) => /nome.*cliente/.test(h));
+  const cli = cab.indexOf("cliente");
+  if (nomeCli >= 0 && cli >= 0) { idx.cliente = nomeCli; idx.codigo = cli; }
+  const marca = cab.indexOf("marca");
   return linhas.slice(1).map((l) => {
     const c = l.split(sep);
     const g = (k: keyof Pendencia) => (idx[k] !== undefined ? (c[idx[k]!] ?? "").trim() : "");
     return {
       empresa: g("empresa"), codigo: g("codigo"), cliente: g("cliente"), pedido: g("pedido"),
-      emissao: parseData(g("emissao")), motivo: g("motivo"), pagamento: g("pagamento"),
+      emissao: parseData(g("emissao")), motivo: g("motivo"), pagamento: [g("pagamento"), marca >= 0 ? (c[marca] ?? "").trim() : ""].filter(Boolean).join(" "),
       vendedor: g("vendedor"), valor: g("valor"),
     };
   }).filter((p) => p.pedido || p.codigo);
@@ -87,7 +92,8 @@ export function dataCancelamento(emissao: Date | null): string {
 }
 
 export function montarEmail(p: Pendencia, nomeVendedor: string, hoje = new Date()) {
-  const saud = hoje.getHours() < 12 ? "Bom dia" : "Boa tarde";
+  const h = hoje.getHours();
+  const saud = h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
   const primeiro = nomeVendedor.split(" ")[0] ?? "";
   const linhaCli = `Código: ${p.codigo} - Cliente: ${p.cliente}`;
   const assunto = `COD: ${p.codigo} - CLIENTE: ${p.cliente}`;
@@ -99,12 +105,14 @@ export function montarEmail(p: Pendencia, nomeVendedor: string, hoje = new Date(
       "Observação: Os pedidos são liberados automaticamente após a aprovação do cliente no portal BLU, agendamentos de pagamento (aprovar o pedido sem saldo) não libera o pedido, nem evita o cancelamento. Caso o pedido seja cancelado, não será possível reenviá-lo, sendo necessário refazê-lo.",
     ],
     cielo: [
-      "O pedido abaixo está pendente aguardando o pagamento via CIELO. Pedimos a gentileza de orientar o cliente a efetuar o pagamento antes da data limite para evitar o cancelamento.",
-      "", linhaCli, `PEDIDO: ${p.pedido}`, `Data de cancelamento: ${dataCancelamento(p.emissao)}`,
+      "O pedido abaixo está pendente por falta de crédito na Cielo. Pedimos a gentileza de orientar o cliente a inserir crédito na maquineta antes da data limite para evitar o cancelamento.",
+      "", linhaCli, `PEDIDO: ${p.pedido}`, `Data de cancelamento: ${dataCancelamento(p.emissao)}`, "",
+      "Observação: Lembrando que os pedidos são liberados de forma automática mediante ao saldo disponível (valores já processados pela Cielo e repassados à Castor). Caso o pedido seja cancelado é necessário refazê-lo",
     ],
     motivo20: [
-      "O pedido abaixo está bloqueado porque o cliente possui títulos em atraso. Pedimos a gentileza de orientar o cliente a regularizar os pagamentos para que o pedido possa ser liberado.",
-      "", linhaCli, `PEDIDO: ${p.pedido}`,
+      "O Cliente relacionado abaixo está com título(s) em atraso no financeiro, caso ele não quite a(s) pendência(s) antes da data limite de cancelamento o pedido será cancelado. Caso tenha o(s) comprovante(s) por favor nos enviar para evitarmos o cancelamento do pedido.",
+      "", linhaCli, `PEDIDO: ${p.pedido}`, `Data de cancelamento: ${dataCancelamento(p.emissao)}`, "",
+      "Observação: Caso o pedido seja cancelado é necessário refazê-lo",
     ],
     prazo: [
       "Segue o pedido abaixo, que está em análise e dentro do prazo.",
@@ -114,3 +122,6 @@ export function montarEmail(p: Pendencia, nomeVendedor: string, hoje = new Date(
   const corpo = [`${saud}${primeiro ? `, ${primeiro}` : ""}`, "", ...textos[tipo], "", "Atenciosamente."].join("\n");
   return { assunto, corpo };
 }
+
+/** Favorito do navegador: lê a tabela do painel aberto e copia para a área de transferência. */
+export const BOOKMARKLET = "javascript:" + encodeURIComponent(`(function(){var t=[].slice.call(document.querySelectorAll('table')).sort(function(a,b){return b.rows.length-a.rows.length})[0];if(!t||t.rows.length<2){alert('A tabela ainda não carregou. Aguarde a página terminar de carregar e clique de novo.');return}var L=[].map.call(t.rows,function(r){return [].map.call(r.cells,function(c){return c.innerText.replace(/\\s+/g,' ').trim()}).join('\\t')}).filter(function(l){return l.replace(/\\t/g,'').trim()});var x=L.join('\\n');var a=document.createElement('textarea');a.value=x;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();alert((L.length-1)+' pedidos copiados! Agora abra Pedidos em aberto e clique em Colar do painel.')})()`);
