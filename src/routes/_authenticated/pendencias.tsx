@@ -178,9 +178,9 @@ function PendenciasPage() {
                   <td className="px-2 py-1.5 font-medium">{p.pagamento || "-"}</td>
                   <td className="px-2 py-1.5">{p.vendedor || "-"}{!v && <span className="text-muted-foreground"> (sem e-mail)</span>}</td>
                   <td className={cn("px-2 py-1.5 font-semibold", d === null ? "" : d > 7 ? "text-destructive" : d > 3 ? "text-warning" : "text-success")}>{d ?? "-"}</td>
-                  <td className="px-2 py-1.5">
-                    <button onClick={() => email(p)} className="flex items-center gap-1 rounded-lg border px-2 py-1 text-xs hover:bg-accent">
-                      <Mail className="h-3.5 w-3.5" /> E-mail
+                  <td className="whitespace-nowrap px-2 py-1.5">
+                    <button onClick={() => email(p)} className="flex items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-xs hover:bg-accent">
+                      <Mail className="h-3.5 w-3.5 shrink-0" /> E-mail
                     </button>
                   </td>
                 </tr>
