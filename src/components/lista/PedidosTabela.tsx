@@ -16,18 +16,49 @@ export interface Pendencia {
 const norm = (s: string) =>
   s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
-/** Mapeamento exato das colunas conforme a estrutura do painel Castor */
-const CAMPOS: [keyof Pendencia, RegExp][] = [
-  ["empresa", /^emp$/],
-  ["pedido", /^pedido$|^ped$/],
-  ["motivo", /^mot(ivo)?$/],
-  ["pagamento", /cond\s*pgto|pagamento|condicao/],
-  ["codigo", /^cliente$|^cod$/],
-  ["cliente", /nome\s*cliente|razao|cliente/],
-  ["vendedor", /^vendedor$/],
-  ["emissao", /^data$|^dt$/],
-  ["valor", /^valor$/],
+/**
+ * Ordem de exibição na tela:
+ * # | Empresa | Motivo | Código | Razão social | Pedido | Condição de pagamento | Dias em aberto | Vendedor | [botão e-mail]
+ */
+export const ORDEM_COLUNAS: { chave: string; titulo: string }[] = [
+  { chave: "indice", titulo: "#" },
+  { chave: "empresa", titulo: "Empresa" },
+  { chave: "motivo", titulo: "Motivo" },
+  { chave: "codigo", titulo: "Código" },
+  { chave: "cliente", titulo: "Razão social" },
+  { chave: "pedido", titulo: "Pedido" },
+  { chave: "pagamento", titulo: "Condição de pagamento" },
+  { chave: "dias", titulo: "Dias em aberto" },
+  { chave: "vendedor", titulo: "Vendedor" },
 ];
+
+/** Mapeamento das colunas conforme a estrutura do painel Castor (cada coluna é usada uma única vez) */
+const CAMPOS: [keyof Pendencia, RegExp][] = [
+  ["empresa", /^emp(resa)?\.?$/],
+  ["pedido", /^ped(ido)?\.?$/],
+  ["motivo", /^mot(ivo)?\.?$/],
+  ["pagamento", /cond\.?\s*pgto|pagamento|condicao/],
+  ["codigo", /^(cod(igo)?\.?(\s*cliente)?|cliente)$/],
+  ["cliente", /nome\s*cliente|razao|^nome$/],
+  ["vendedor", /^vend(edor)?\.?$/],
+  ["emissao", /^data$|^dt$|emissao/],
+  ["valor", /^valor$|^vlr$/],
+];
+
+/** Posições padrão (usadas só se o cabeçalho não for encontrado) */
+const FALLBACK: Record<keyof Pendencia, number> = {
+  empresa: 0,
+  pedido: 1,
+  motivo: 2,
+  pagamento: 3,
+  codigo: 4,
+  cliente: 5,
+  valor: 7,
+  vendedor: 8,
+  emissao: 9,
+};
+
+const RE_DATA = /(\d{1,2}\/\d{1,2}\/(?:\d{4}|\d{2}))/;
 
 export function parseData(s: string): Date | null {
   const m = s.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
@@ -36,54 +67,95 @@ export function parseData(s: string): Date | null {
   return new Date(ano, Number(m[2]!) - 1, Number(m[1]!));
 }
 
+/** Localiza a linha de cabeçalho real (Emp + Pedido) nas primeiras linhas coladas. */
+function acharCabecalho(linhas: string[], sep: string): number {
+  const limite = Math.min(linhas.length, 6);
+  for (let i = 0; i < limite; i++) {
+    const cels = linhas[i]!.split(sep).map(norm);
+    const temPedido = cels.some((c) => /^ped(ido)?\.?$/.test(c));
+    const temEmp = cels.some((c) => /^emp(resa)?\.?$/.test(c));
+    if (temPedido && temEmp) return i;
+  }
+  return 0;
+}
+
 /** Lê o texto copiado da tabela do painel com separação por colunas estruturadas. */
 export function parseColado(texto: string): Pendencia[] {
   const linhas = texto.split(/\r?\n/).filter((l) => l.trim());
   if (linhas.length < 2) return [];
-  
-  const sep = linhas[0]!.includes("\t") ? "\t" : ";";
-  const cab = linhas[0]!.split(sep).map(norm);
-  const idx: Partial<Record<keyof Pendencia, number>> = {};
-  
-  for (const [campo, re] of CAMPOS) {
-    const i = cab.findIndex((h) => re.test(h) && idx[campo] === undefined);
-    if (i >= 0) idx[campo] = i;
-  }
 
-  // Fallbacks de segurança para garantir a leitura correta se os cabeçalhos variarem
-  if (idx.empresa === undefined) idx.empresa = 0;
-  if (idx.pedido === undefined) idx.pedido = 1;
-  if (idx.motivo === undefined) idx.motivo = 2;
-  if (idx.pagamento === undefined) idx.pagamento = 3;
-  if (idx.codigo === undefined) idx.codigo = 4;
-  if (idx.cliente === undefined) idx.cliente = 5;
-  if (idx.valor === undefined) idx.valor = 7;
-  if (idx.vendedor === undefined) idx.vendedor = 8;
-  if (idx.emissao === undefined) idx.emissao = 9;
+  const sep = texto.includes("\t") ? "\t" : ";";
+  const iCab = acharCabecalho(linhas, sep);
+  const cab = linhas[iCab]!.split(sep).map(norm);
+
+  const idx: Partial<Record<keyof Pendencia, number>> = {};
+  const usados = new Set<number>();
+
+  const atribuir = (campo: keyof Pendencia, re: RegExp) => {
+    const i = cab.findIndex((h, pos) => !usados.has(pos) && re.test(h));
+    if (i >= 0) {
+      idx[campo] = i;
+      usados.add(i);
+    }
+  };
+
+  for (const [campo, re] of CAMPOS) atribuir(campo, re);
+
+  // Razão social: se não achou "nome cliente", tenta qualquer "cliente" ainda não usado
+  if (idx.cliente === undefined) atribuir("cliente", /cliente/);
+
+  // Fallbacks de segurança (somente para campos não encontrados e posições livres)
+  (Object.keys(FALLBACK) as (keyof Pendencia)[]).forEach((campo) => {
+    if (idx[campo] === undefined && !usados.has(FALLBACK[campo])) {
+      idx[campo] = FALLBACK[campo];
+      usados.add(FALLBACK[campo]);
+    }
+  });
 
   const marca = cab.indexOf("marca");
 
-  return linhas.slice(1).map((l) => {
-    const c = l.split(sep);
-    const g = (k: keyof Pendencia) => (idx[k] !== undefined ? (c[idx[k]!] ?? "").trim() : "");
-    
-    // Limpeza extra para isolar apenas a data DD/MM/YYYY caso venha com horários ou lixo
-    const emissaoBruta = g("emissao");
-    const matchData = emissaoBruta.match(/(\d{2}\/\d{2}\/\d{4})/);
-    const emissaoStr = matchData ? matchData[1]! : emissaoBruta;
+  return linhas
+    .slice(iCab + 1)
+    .map((l) => {
+      const c = l.split(sep);
+      const g = (k: keyof Pendencia) => (idx[k] !== undefined ? (c[idx[k]!] ?? "").trim() : "");
 
-    return {
-      empresa: g("empresa"), 
-      codigo: g("codigo"), 
-      cliente: g("cliente"), 
-      pedido: g("pedido"),
-      emissao: parseData(emissaoStr), 
-      motivo: g("motivo"), 
-      pagamento: [g("pagamento"), marca >= 0 ? (c[marca] ?? "").trim() : ""].filter(Boolean).join(" "),
-      vendedor: g("vendedor"), 
-      valor: g("valor"),
-    };
-  }).filter((p) => p.pedido || p.codigo);
+      // Isola a data (aceita DD/MM/AA e DD/MM/AAAA, mesmo com horário junto)
+      const matchData = g("emissao").match(RE_DATA);
+      let emissao = matchData ? parseData(matchData[1]!) : null;
+
+      // Segurança: se a coluna de data falhou, procura a data nas células da linha (de trás para frente)
+      if (!emissao) {
+        for (let i = c.length - 1; i >= 0; i--) {
+          const m = (c[i] ?? "").match(RE_DATA);
+          if (m) {
+            emissao = parseData(m[1]!);
+            break;
+          }
+        }
+      }
+
+      return {
+        empresa: g("empresa"),
+        codigo: g("codigo"),
+        cliente: g("cliente"),
+        pedido: g("pedido"),
+        emissao,
+        motivo: g("motivo") || "0",
+        pagamento: [g("pagamento"), marca >= 0 ? (c[marca] ?? "").trim() : ""].filter(Boolean).join(" "),
+        vendedor: g("vendedor"),
+        valor: g("valor"),
+      };
+    })
+    // Remove cabeçalhos repetidos/linhas inválidas
+    .filter((p) => norm(p.pedido) !== "pedido" && norm(p.empresa) !== "emp" && (p.pedido || p.codigo));
+}
+
+/** Filtro da caixa de busca: pesquisa pela coluna Pedido. */
+export function filtrarPorPedido<T extends { pedido: string }>(lista: T[], busca: string): T[] {
+  const q = busca.trim();
+  if (!q) return lista;
+  return lista.filter((p) => p.pedido.includes(q));
 }
 
 /** Classifica o tipo de pendência identificando o motivo 20 com segurança. */
