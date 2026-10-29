@@ -160,7 +160,7 @@ function PendenciasPage() {
         <table className="w-full text-sm">
           <thead className="sticky top-0 z-10 bg-card text-left text-xs text-muted-foreground shadow-sm">
             <tr className="border-b">
-              {["#", "Empresa", "Código", "Razão social", "Pedido", "Dias em aberto", "Vendedor", ""].map((h) => <th key={h} className="px-2 py-2">{h}</th>)}
+              {["#", "Empresa", "Motivo", "Código", "Razão social", "Pedido", "Condição de pagamento", "Dias em aberto", "Vendedor", ""].map((h) => <th key={h} className="px-2 py-2">{h}</th>)}
             </tr>
           </thead>
           <tbody>
