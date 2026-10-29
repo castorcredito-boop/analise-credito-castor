@@ -63,12 +63,21 @@ export function parseColado(texto: string): Pendencia[] {
   }).filter((p) => p.pedido || p.codigo);
 }
 
-/** Motivo 20 = títulos em atraso; depois BLU; depois CIELO; o resto está no prazo. */
+/** Classifica o tipo de pendência com base nas regras atualizadas. */
 export function tipoDe(p: Pendencia): TipoPendencia {
   if (p.motivo.replace(/\D/g, "") === "20") return "motivo20";
-  const pg = norm(p.pagamento);
-  if (pg.includes("blu")) return "blu";
-  if (pg.includes("cielo") || pg.includes("tef")) return "cielo";
+  
+  // Junta o texto do pedido e do pagamento para garantir uma busca ampla
+  const textoAnalise = norm(`${p.pedido} ${p.pagamento}`);
+
+  if (textoAnalise.includes("blu")) return "blu";
+  if (textoAnalise.includes("cielo") || textoAnalise.includes("tef")) return "cielo";
+  
+  // Se contiver números, classifica como prazo
+  if (/\d/.test(textoAnalise)) {
+    return "prazo";
+  }
+
   return "prazo";
 }
 
