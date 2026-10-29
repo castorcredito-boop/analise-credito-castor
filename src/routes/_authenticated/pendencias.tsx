@@ -1,11 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ClipboardPaste, Mail, Search, Trash2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import type { Vendedor } from "@/types";
 import {
-  BOOKMARKLET, diasEmAberto, montarEmail, parseColado, tipoDe,
+  diasEmAberto, montarEmail, parseColado, tipoDe,
   type Pendencia, type TipoPendencia,
 } from "@/lib/pendencias";
 
@@ -27,7 +27,6 @@ const ABAS: { id: TipoPendencia | "todos"; label: string }[] = [
   { id: "cielo", label: "CIELO" },
   { id: "motivo20", label: "Títulos em atraso (Motivo 20)" },
   { id: "prazo", label: "No prazo" },
-  { id: "outros", label: "Outros" },
 ];
 const KEY = "pendencias-coladas";
 
@@ -45,9 +44,6 @@ function PendenciasPage() {
     else setColar(true);
     supabase.from("vendedores").select("*").order("nome").then(({ data }) => setVendedores(data ?? []));
   }, []);
-
-  const favRef = useRef<HTMLAnchorElement>(null);
-  useEffect(() => { favRef.current?.setAttribute("href", BOOKMARKLET); }, [colar]);
 
   async function colarDoPainel() {
     try { importar(await navigator.clipboard.readText()); }
@@ -86,7 +82,7 @@ function PendenciasPage() {
 
   function email(p: Pendencia) {
     const v = acharVendedor(p.vendedor);
-    const { assunto, corpo } = montarEmail(p, p.cliente);
+    const { assunto, corpo } = montarEmail(p, v?.nome ?? "");
     window.location.href = `mailto:${v?.email ?? ""}?subject=${encodeURIComponent(assunto)}&body=${encodeURIComponent(corpo)}`;
   }
 
@@ -111,10 +107,7 @@ function PendenciasPage() {
 
       {colar && (
         <div className="space-y-2 border-b bg-muted p-4">
-          <p className="text-sm"><b>Uma vez só:</b> arraste este botão para a barra de favoritos do Chrome →{" "}
-            <a ref={favRef} onClick={(e) => e.preventDefault()} className="rounded-lg bg-warning px-2 py-0.5 font-semibold text-foreground">Copiar pedidos Castor</a>
-            . Depois, no painel (inicial.php), espere carregar tudo, clique nesse favorito e aqui clique em <b>Colar do painel</b>.</p>
-          <p className="text-sm">Ou, no sistema interno, selecione a tabela inteira (com a linha de títulos), copie com <b>Ctrl + C</b> e cole abaixo com <b>Ctrl + V</b>.</p>
+          <p className="text-sm"><b>Como atualizar:</b> no painel, selecione a tabela inteira (da linha de títulos até o último pedido) e copie com <b>Ctrl + C</b>. Depois clique em <b>Colar do painel</b> ou cole abaixo com <b>Ctrl + V</b> e clique em <b>Importar</b>.</p>
           <textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={6}
             className="w-full rounded-lg border bg-card p-2 font-mono text-xs" placeholder="Cole aqui a tabela de pedidos..." />
           <div className="flex gap-2">
@@ -128,7 +121,7 @@ function PendenciasPage() {
         </div>
       )}
 
-      {/* Barra de abas e campo de busca reposicionado no canto superior direito */}
+      {/* Barra de abas e campo de busca reposicionado no canto superior direito (local do quadrado vermelho) */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-card px-4 py-2">
         <div className="flex flex-wrap gap-1.5">
           {ABAS.map((a) => (
@@ -138,7 +131,7 @@ function PendenciasPage() {
             </button>
           ))}
         </div>
-
+        
         {/* Campo de Busca Rápida por Número de Pedido */}
         <div className="relative flex items-center">
           <Search className="absolute left-2.5 h-3.5 w-3.5 text-muted-foreground" />
@@ -161,7 +154,7 @@ function PendenciasPage() {
         <table className="w-full text-sm">
           <thead className="sticky top-0 z-10 bg-card text-left text-xs text-muted-foreground shadow-sm">
             <tr className="border-b">
-              {["#", "Empresa", "Motivo", "Código", "Razão social", "Pedido", "Condição de pagamento", "Vendedor", "Dias em aberto", ""].map((h) => <th key={h} className="px-2 py-2">{h}</th>)}
+              {["#", "Empresa", "Motivo", "Código", "Razão social", "Pedido", "Condição de pagamento", "Vendedor", "Dias em aberto", ""].map((h) => <th key={h} className="whitespace-nowrap px-2 py-2">{h}</th>)}
             </tr>
           </thead>
           <tbody>
