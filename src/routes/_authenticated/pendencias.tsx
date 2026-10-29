@@ -160,7 +160,7 @@ function PendenciasPage() {
         <table className="w-full text-sm">
           <thead className="sticky top-0 z-10 bg-card text-left text-xs text-muted-foreground shadow-sm">
             <tr className="border-b">
-              {["#", "Empresa", "Motivo", "Pedido", "Condição de pagamento", "Código", "Razão social", "Dias em aberto", "Vendedor", ""].map((h) => <th key={h} className="px-2 py-2">{h}</th>)}
+              {["#", "Empresa", "Motivo", "Código", "Razão social", "Pedido", "Condição de pagamento", "Vendedor", "Dias em aberto", ""].map((h) => <th key={h} className="px-2 py-2">{h}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -171,11 +171,13 @@ function PendenciasPage() {
                 <tr key={`${p.pedido}-${i}`} className="border-b hover:bg-muted/50">
                   <td className="px-2 py-1.5">{i + 1}</td>
                   <td className="px-2 py-1.5">{p.empresa}</td>
-                  <td className="px-2 py-1.5">{p.codigo}</td>
-                  <td className="px-2 py-1.5">{p.cliente}</td>
+                  <td className="px-2 py-1.5">{p.motivo || "0"}</td>
+                  <td className="px-2 py-1.5">{p.codigo || "-"}</td>
+                  <td className="px-2 py-1.5">{p.cliente || "-"}</td>
                   <td className="px-2 py-1.5 font-medium">{p.pedido}</td>
+                  <td className="px-2 py-1.5 font-medium">{p.pagamento || "-"}</td>
+                  <td className="px-2 py-1.5">{p.vendedor || "-"}{!v && <span className="text-muted-foreground"> (sem e-mail)</span>}</td>
                   <td className={cn("px-2 py-1.5 font-semibold", d === null ? "" : d > 7 ? "text-destructive" : d > 3 ? "text-warning" : "text-success")}>{d ?? "-"}</td>
-                  <td className="px-2 py-1.5">{v?.nome ?? <span className="text-muted-foreground">{p.vendedor || "-"} (sem e-mail)</span>}</td>
                   <td className="px-2 py-1.5">
                     <button onClick={() => email(p)} className="flex items-center gap-1 rounded-lg border px-2 py-1 text-xs hover:bg-accent">
                       <Mail className="h-3.5 w-3.5" /> E-mail
@@ -184,7 +186,7 @@ function PendenciasPage() {
                 </tr>
               );
             })}
-            {!visiveis.length && <tr><td colSpan={8} className="p-6 text-center text-muted-foreground">Nenhum pedido encontrado.</td></tr>}
+            {!visiveis.length && <tr><td colSpan={10} className="p-6 text-center text-muted-foreground">Nenhum pedido encontrado.</td></tr>}
           </tbody>
         </table>
       </div>
