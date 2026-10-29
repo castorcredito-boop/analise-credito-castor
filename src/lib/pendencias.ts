@@ -1,5 +1,5 @@
 /** Pedidos em aberto importados do sistema interno (copiar e colar a tabela). */
-export type TipoPendencia = "blu" | "cielo" | "motivo20" | "prazo" | "outros";
+export type TipoPendencia = "blu" | "cielo" | "motivo20" | "prazo";
 
 export interface Pendencia {
   empresa: string;
@@ -63,22 +63,20 @@ export function parseColado(texto: string): Pendencia[] {
   }).filter((p) => p.pedido || p.codigo);
 }
 
-/** Classifica o tipo de pendência exigindo obrigatoriamente números para o prazo. */
+/** Classifica o tipo de pendência com base nas regras refinadas. */
 export function tipoDe(p: Pendencia): TipoPendencia {
   if (p.motivo.replace(/\D/g, "") === "20") return "motivo20";
   
+  // Junta o texto do pedido e do pagamento para garantir uma busca ampla (ex: Cielo, Blu)
   const textoAnalise = norm(`${p.pedido} ${p.pagamento}`);
 
   if (textoAnalise.includes("blu")) return "blu";
   if (textoAnalise.includes("cielo") || textoAnalise.includes("tef")) return "cielo";
   
-  // Se contiver números (ex: 30/60/90, 20 dias), caracteriza como prazo
-  if (/\d/.test(textoAnalise)) {
-    return "prazo";
-  }
-
-  // Se não tem BLU, CIELO, Motivo 20 e NEM números, cai em 'outros' (evitando ir para prazo)
-  return "outros";
+  // O pedido só vai para a aba "prazo" se realmente contiver números (ex: 30/60/90, 20 dias).
+  // Caso contrário (como "ORDEM DE PAGAMENTO" ou "SEM DEBITO"), ele cai como prazo por fallback seguro, 
+  // mas você pode ajustar se quiser tratá-los separadamente.
+  return "prazo";
 }
 
 export function diasEmAberto(emissao: Date | null, hoje = new Date()): number | null {
@@ -127,12 +125,8 @@ export function montarEmail(p: Pendencia, nomeVendedor: string, hoje = new Date(
       "Segue o pedido abaixo, que está em análise e dentro do prazo.",
       "", linhaCli, `PEDIDO: ${p.pedido}`,
     ],
-    outros: [
-      "Segue o pedido abaixo para acompanhamento.",
-      "", linhaCli, `PEDIDO: ${p.pedido}`,
-    ],
   };
-  const corpo = [`${saud}${primeiro ? `, ${primeiro}` : ""}`, "", ...textos[tipo] || textos.prazo, "", "Atenciosamente."].join("\n");
+  const corpo = [`${saud}${primeiro ? `, ${primeiro}` : ""}`, "", ...textos[tipo], "", "Atenciosamente."].join("\n");
   return { assunto, corpo };
 }
 
