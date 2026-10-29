@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ClipboardPaste, Mail, Trash2 } from "lucide-react";
+import { ArrowLeft, ClipboardPaste, Mail, Search, Trash2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import type { Vendedor } from "@/types";
@@ -36,6 +36,7 @@ function PendenciasPage() {
   const [aba, setAba] = useState<TipoPendencia | "todos">("todos");
   const [vendedores, setVendedores] = useState<Vendedor[]>([]);
   const [colar, setColar] = useState(false);
+  const [buscaPedido, setBuscaPedido] = useState(""); // Estado para o campo de busca de pedido
 
   useEffect(() => {
     const salvo = localStorage.getItem(KEY);
@@ -71,7 +72,16 @@ function PendenciasPage() {
     lista.forEach((p) => { const t = tipoDe(p); c[t] = (c[t] ?? 0) + 1; });
     return c;
   }, [lista]);
-  const visiveis = aba === "todos" ? lista : lista.filter((p) => tipoDe(p) === aba);
+
+  // Filtra por aba selecionada e também pelo número do pedido digitado na busca
+  const visiveis = useMemo(() => {
+    let filtrados = aba === "todos" ? lista : lista.filter((p) => tipoDe(p) === aba);
+    if (buscaPedido.trim() !== "") {
+      const q = buscaPedido.trim().toLowerCase();
+      filtrados = filtrados.filter((p) => p.pedido.toLowerCase().includes(q));
+    }
+    return filtrados;
+  }, [lista, aba, buscaPedido]);
 
   function email(p: Pendencia) {
     const v = acharVendedor(p.vendedor);
@@ -117,18 +127,38 @@ function PendenciasPage() {
         </div>
       )}
 
-      <div className="flex flex-wrap gap-1.5 border-b px-4 py-2">
-        {ABAS.map((a) => (
-          <button key={a.id} onClick={() => setAba(a.id)}
-            className={cn("rounded-full px-3 py-1 text-xs font-medium", aba === a.id ? "bg-foreground text-background" : "border bg-card hover:bg-accent")}>
-            {a.label} ({contagem[a.id] ?? 0})
-          </button>
-        ))}
+      {/* Barra de abas e campo de busca reposicionado no canto superior direito (local do quadrado vermelho) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-card px-4 py-2">
+        <div className="flex flex-wrap gap-1.5">
+          {ABAS.map((a) => (
+            <button key={a.id} onClick={() => setAba(a.id)}
+              className={cn("rounded-full px-3 py-1 text-xs font-medium", aba === a.id ? "bg-foreground text-background" : "border bg-card hover:bg-accent")}>
+              {a.label} ({contagem[a.id] ?? 0})
+            </button>
+          ))}
+        </div>
+        
+        {/* Campo de Busca Rápida por Número de Pedido */}
+        <div className="relative flex items-center">
+          <Search className="absolute left-2.5 h-3.5 w-3.5 text-muted-foreground" />
+          <input
+            type="text"
+            value={buscaPedido}
+            onChange={(e) => setBuscaPedido(e.target.value)}
+            placeholder="Buscar nº do pedido..."
+            className="h-8 w-52 rounded-md border bg-background pl-8 pr-7 text-xs outline-none focus:ring-2 focus:ring-primary"
+          />
+          {buscaPedido && (
+            <button onClick={() => setBuscaPedido("")} className="absolute right-2 text-muted-foreground hover:text-foreground">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="overflow-x-auto p-4">
         <table className="w-full text-sm">
-          <thead className="text-left text-xs text-muted-foreground">
+          <thead className="sticky top-0 z-10 bg-card text-left text-xs text-muted-foreground shadow-sm">
             <tr className="border-b">
               {["#", "Empresa", "Código", "Razão social", "Pedido", "Dias em aberto", "Vendedor", ""].map((h) => <th key={h} className="px-2 py-2">{h}</th>)}
             </tr>
@@ -154,11 +184,10 @@ function PendenciasPage() {
                 </tr>
               );
             })}
-            {!visiveis.length && <tr><td colSpan={8} className="p-6 text-center text-muted-foreground">Nenhum pedido nesta aba.</td></tr>}
+            {!visiveis.length && <tr><td colSpan={8} className="p-6 text-center text-muted-foreground">Nenhum pedido encontrado.</td></tr>}
           </tbody>
         </table>
       </div>
     </div>
   );
 }
-
