@@ -16,17 +16,17 @@ export interface Pendencia {
 const norm = (s: string) =>
   s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
-/** Descobre a coluna pelo nome do cabeçalho de forma flexível e corrigida para a ordem correta. */
+/** Mapeamento exato das colunas conforme a estrutura do painel Castor */
 const CAMPOS: [keyof Pendencia, RegExp][] = [
-  ["empresa", /^(emp|empresa|filial)/],
-  ["codigo", /^(cod|codigo)( ?cli| do cliente)?$|cod.*cliente/],
-  ["cliente", /cliente|razao|nome/],
-  ["pedido", /^pedido$|^ped$/], // Garante correspondência exata para evitar inversão com Cond Pgto
-  ["emissao", /emissao|^data|dt/],
-  ["motivo", /^mot(ivo)?$/], 
-  ["pagamento", /pagamento|condicao|cond|forma|bandeira/],
-  ["vendedor", /vendedor|repres/],
-  ["valor", /valor|total/],
+  ["empresa", /^emp$/],
+  ["pedido", /^pedido$|^ped$/],
+  ["motivo", /^mot(ivo)?$/],
+  ["pagamento", /cond\s*pgto|pagamento|condicao/],
+  ["codigo", /^cliente$|^cod$/],
+  ["cliente", /nome\s*cliente|razao|cliente/],
+  ["vendedor", /^vendedor$/],
+  ["emissao", /^data$|^dt$/],
+  ["valor", /^valor$/],
 ];
 
 export function parseData(s: string): Date | null {
@@ -36,41 +36,48 @@ export function parseData(s: string): Date | null {
   return new Date(ano, Number(m[2]!) - 1, Number(m[1]!));
 }
 
-/** Lê o texto copiado da tabela do painel. */
+/** Lê o texto copiado da tabela do painel com separação por colunas estruturadas. */
 export function parseColado(texto: string): Pendencia[] {
   const linhas = texto.split(/\r?\n/).filter((l) => l.trim());
   if (linhas.length < 2) return [];
+  
   const sep = linhas[0]!.includes("\t") ? "\t" : ";";
   const cab = linhas[0]!.split(sep).map(norm);
   const idx: Partial<Record<keyof Pendencia, number>> = {};
   
   for (const [campo, re] of CAMPOS) {
-    const i = cab.findIndex((h, j) => re.test(h) && !Object.values(idx).includes(j));
+    const i = cab.findIndex((h) => re.test(h) && idx[campo] === undefined);
     if (i >= 0) idx[campo] = i;
   }
 
-  // Ajustes específicos do layout do painel Castor
-  const nomeCli = cab.findIndex((h) => /nome.*cliente/.test(h));
-  const cli = cab.indexOf("cliente");
-  if (nomeCli >= 0 && cli >= 0) { idx.cliente = nomeCli; idx.codigo = cli; }
-  
-  // Garantir mapeamento correto caso a coluna 'Pedido' venha logo após cliente/razão social
-  if (idx.pedido === undefined) {
-    const pIdx = cab.findIndex((h) => h === "pedido" || h === "ped");
-    if (pIdx >= 0) idx.pedido = pIdx;
-  }
+  // Fallbacks de segurança para garantir a leitura correta se os cabeçalhos variarem
+  if (idx.empresa === undefined) idx.empresa = 0;
+  if (idx.pedido === undefined) idx.pedido = 1;
+  if (idx.motivo === undefined) idx.motivo = 2;
+  if (idx.pagamento === undefined) idx.pagamento = 3;
+  if (idx.codigo === undefined) idx.codigo = 4;
+  if (idx.cliente === undefined) idx.cliente = 5;
+  if (idx.valor === undefined) idx.valor = 7;
+  if (idx.vendedor === undefined) idx.vendedor = 8;
+  if (idx.emissao === undefined) idx.emissao = 9;
 
   const marca = cab.indexOf("marca");
 
   return linhas.slice(1).map((l) => {
     const c = l.split(sep);
     const g = (k: keyof Pendencia) => (idx[k] !== undefined ? (c[idx[k]!] ?? "").trim() : "");
+    
+    // Limpeza extra para isolar apenas a data DD/MM/YYYY caso venha com horários ou lixo
+    const emissaoBruta = g("emissao");
+    const matchData = emissaoBruta.match(/(\d{2}\/\d{2}\/\d{4})/);
+    const emissaoStr = matchData ? matchData[1]! : emissaoBruta;
+
     return {
       empresa: g("empresa"), 
       codigo: g("codigo"), 
       cliente: g("cliente"), 
       pedido: g("pedido"),
-      emissao: parseData(g("emissao")), 
+      emissao: parseData(emissaoStr), 
       motivo: g("motivo"), 
       pagamento: [g("pagamento"), marca >= 0 ? (c[marca] ?? "").trim() : ""].filter(Boolean).join(" "),
       vendedor: g("vendedor"), 
@@ -105,10 +112,12 @@ export function tipoDe(p: Pendencia): TipoPendencia {
   return "outros";
 }
 
+/** Calcula dias em aberto considerando a diferença entre a data atual e a data de emissão */
 export function diasEmAberto(emissao: Date | null, hoje = new Date()): number | null {
   if (!emissao) return null;
   const h = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
-  return Math.max(0, Math.round((h.getTime() - emissao.getTime()) / 86_400_000));
+  const e = new Date(emissao.getFullYear(), emissao.getMonth(), emissao.getDate());
+  return Math.max(0, Math.round((h.getTime() - e.getTime()) / 86_400_000));
 }
 
 export const DIAS_CANCELAMENTO = 10;
@@ -161,7 +170,7 @@ export function montarEmail(p: Pendencia, nomeVendedor: string, hoje = new Date(
 
 export const BOOKMARKLET = "javascript:" + encodeURIComponent(`(function(){var t=[].slice.call(document.querySelectorAll('table')).sort(function(a,b){return b.rows.length-a.rows.length})[0];if(!t||t.rows.length<2){alert('A tabela ainda não carregou.');return}var L=[].map.call(t.rows,function(r){return [].map.call(r.cells,function(c){return c.innerText.replace(/\\s+/g,' ').trim()}).join('\\t')}).filter(function(l){return l.replace(/\\t/g,'').trim()});var x=L.join('\\n');var a=document.createElement('textarea');a.value=x;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();alert((L.length-1)+' pedidos copiados!')})()`);
 
-/** Componentes exportados para atender às importações */
+/** Componentes exportados para atender às importações do sistema */
 export function FiltrosLista() {
   return null;
 }
