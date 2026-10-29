@@ -16,14 +16,14 @@ export interface Pendencia {
 const norm = (s: string) =>
   s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
-/** Descobre a coluna pelo nome do cabeçalho de forma flexível. */
+/** Descobre a coluna pelo nome do cabeçalho de forma flexível e corrigida para a ordem correta. */
 const CAMPOS: [keyof Pendencia, RegExp][] = [
   ["empresa", /^(emp|empresa|filial)/],
   ["codigo", /^(cod|codigo)( ?cli| do cliente)?$|cod.*cliente/],
   ["cliente", /cliente|razao|nome/],
-  ["pedido", /pedido|^ped/],
+  ["pedido", /^pedido$|^ped$/], // Garante correspondência exata para evitar inversão com Cond Pgto
   ["emissao", /emissao|^data|dt/],
-  ["motivo", /^mot(ivo)?$/], // Captura exatamente "Mot" ou "Motivo"
+  ["motivo", /^mot(ivo)?$/], 
   ["pagamento", /pagamento|condicao|cond|forma|bandeira/],
   ["vendedor", /vendedor|repres/],
   ["valor", /valor|total/],
@@ -54,10 +54,10 @@ export function parseColado(texto: string): Pendencia[] {
   const cli = cab.indexOf("cliente");
   if (nomeCli >= 0 && cli >= 0) { idx.cliente = nomeCli; idx.codigo = cli; }
   
-  // Garantir que a coluna 'Mot' seja mapeada corretamente logo após o pedido caso falhe o regex padrão
-  if (idx.motivo === undefined && idx.pedido !== undefined) {
-    const possivelMotivo = idx.pedido + 1;
-    if (possivelMotivo < cab.length) idx.motivo = possivelMotivo;
+  // Garantir mapeamento correto caso a coluna 'Pedido' venha logo após cliente/razão social
+  if (idx.pedido === undefined) {
+    const pIdx = cab.findIndex((h) => h === "pedido" || h === "ped");
+    if (pIdx >= 0) idx.pedido = pIdx;
   }
 
   const marca = cab.indexOf("marca");
@@ -161,7 +161,7 @@ export function montarEmail(p: Pendencia, nomeVendedor: string, hoje = new Date(
 
 export const BOOKMARKLET = "javascript:" + encodeURIComponent(`(function(){var t=[].slice.call(document.querySelectorAll('table')).sort(function(a,b){return b.rows.length-a.rows.length})[0];if(!t||t.rows.length<2){alert('A tabela ainda não carregou.');return}var L=[].map.call(t.rows,function(r){return [].map.call(r.cells,function(c){return c.innerText.replace(/\\s+/g,' ').trim()}).join('\\t')}).filter(function(l){return l.replace(/\\t/g,'').trim()});var x=L.join('\\n');var a=document.createElement('textarea');a.value=x;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();alert((L.length-1)+' pedidos copiados!')})()`);
 
-/** Componentes exportados para atender às importações do Kanban */
+/** Componentes exportados para atender às importações */
 export function FiltrosLista() {
   return null;
 }
