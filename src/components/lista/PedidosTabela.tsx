@@ -1,287 +1,162 @@
-import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, FilterX } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { brl } from "@/lib/rules";
-import {
-  FILTROS_VAZIOS,
-  distintos,
-  nomePrioridade,
-  progressoChecklist,
-  type Chave,
-  type Filtros,
-  type Ordem,
-} from "@/lib/pedidos-lista";
-import { COLUMNS, PRIORIDADES, RESPONSAVEIS, type Pedido, type Vendedor } from "@/types";
+/** Pedidos em aberto importados do sistema interno (copiar e colar a tabela). */
+export type TipoPendencia = "blu" | "cielo" | "motivo20" | "prazo" | "outros";
 
-const field =
-  "h-8 rounded-md border bg-card px-2 text-xs outline-none focus:ring-2 focus:ring-ring/30";
+export interface Pendencia {
+  empresa: string;
+  codigo: string;
+  cliente: string;
+  pedido: string;
+  emissao: Date | null;
+  motivo: string;
+  pagamento: string;
+  vendedor: string;
+  valor: string;
+}
 
-const CABECALHO: { chave: Chave; titulo: string; className?: string }[] = [
-  { chave: "numero_pedido", titulo: "Pedido" },
-  { chave: "empresa", titulo: "Emp." },
-  { chave: "razao_social", titulo: "Cliente" },
-  { chave: "codigo_cliente", titulo: "Cód." },
-  { chave: "cidade", titulo: "Cidade/UF" },
-  { chave: "valor", titulo: "Valor", className: "text-right" },
-  { chave: "tipo", titulo: "Operação" },
-  { chave: "vendedor", titulo: "Vendedor" },
-  { chave: "responsavel", titulo: "Responsável" },
-  { chave: "prioridade", titulo: "Prioridade" },
-  { chave: "status", titulo: "Status" },
-  { chave: "checklist", titulo: "Checklist" },
-  { chave: "created_at", titulo: "Entrada" },
-  { chave: "updated_at", titulo: "Atualizado" },
+const norm = (s: string) =>
+  s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+
+/** Descobre a coluna pelo nome do cabeçalho de forma flexível. */
+const CAMPOS: [keyof Pendencia, RegExp][] = [
+  ["empresa", /^(emp|empresa|filial)/],
+  ["codigo", /^(cod|codigo)( ?cli| do cliente)?$|cod.*cliente/],
+  ["cliente", /cliente|razao|nome/],
+  ["pedido", /pedido|^ped/],
+  ["emissao", /emissao|^data|dt/],
+  ["motivo", /^mot(ivo)?$/], // Captura exatamente "Mot" ou "Motivo"
+  ["pagamento", /pagamento|condicao|cond|forma|bandeira/],
+  ["vendedor", /vendedor|repres/],
+  ["valor", /valor|total/],
 ];
 
-const dataCurta = (iso: string) =>
-  new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
-
-export function FiltrosLista({
-  todos,
-  vendedores,
-  filtros,
-  onChange,
-}: {
-  todos: Pedido[];
-  vendedores: Vendedor[];
-  filtros: Filtros;
-  onChange: (f: Filtros) => void;
-}) {
-  const set = (k: keyof Filtros) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
-    onChange({ ...filtros, [k]: e.target.value });
-  const ufs = distintos(todos, (p) => p.estado?.toUpperCase());
-  const tipos = distintos(todos, (p) => p.tipo);
-  const empresas = distintos(todos, (p) => p.empresa);
-  const ativos = Object.values(filtros).some(Boolean);
-  return (
-    <div className="flex flex-wrap items-end gap-2 border-b bg-card px-4 py-2">
-      <select aria-label="Status" value={filtros.status} onChange={set("status")} className={field}>
-        <option value="">Todos os status</option>
-        {COLUMNS.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.label}
-          </option>
-        ))}
-      </select>
-      <select
-        aria-label="Prioridade"
-        value={filtros.prioridade}
-        onChange={set("prioridade")}
-        className={field}
-      >
-        <option value="">Todas as prioridades</option>
-        {PRIORIDADES.map((p) => (
-          <option key={p.value} value={p.value}>
-            {p.label}
-          </option>
-        ))}
-      </select>
-      <select
-        aria-label="Vendedor"
-        value={filtros.vendedor}
-        onChange={set("vendedor")}
-        className={field}
-      >
-        <option value="">Todos os vendedores</option>
-        {vendedores.map((v) => (
-          <option key={v.id} value={v.id}>
-            {v.nome}
-          </option>
-        ))}
-      </select>
-      <select aria-label="UF" value={filtros.uf} onChange={set("uf")} className={field}>
-        <option value="">Todas as UFs</option>
-        {ufs.map((u) => (
-          <option key={u}>{u}</option>
-        ))}
-      </select>
-      <select aria-label="Operação" value={filtros.tipo} onChange={set("tipo")} className={field}>
-        <option value="">Todas as operações</option>
-        {tipos.map((t) => (
-          <option key={t}>{t}</option>
-        ))}
-      </select>
-      <select
-        aria-label="Empresa"
-        value={filtros.empresa}
-        onChange={set("empresa")}
-        className={field}
-      >
-        <option value="">Todas as empresas</option>
-        {empresas.map((t) => (
-          <option key={t} value={t}>
-            Emp. {t}
-          </option>
-        ))}
-      </select>
-      <label className="flex items-center gap-1 text-xs text-muted-foreground">
-        Entrada de
-        <input type="date" value={filtros.de} onChange={set("de")} className={field} />
-      </label>
-      <label className="flex items-center gap-1 text-xs text-muted-foreground">
-        até
-        <input type="date" value={filtros.ate} onChange={set("ate")} className={field} />
-      </label>
-      {ativos && (
-        <button
-          onClick={() => onChange(FILTROS_VAZIOS)}
-          className="flex h-8 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
-        >
-          <FilterX className="h-3.5 w-3.5" /> Limpar filtros
-        </button>
-      )}
-    </div>
-  );
+export function parseData(s: string): Date | null {
+  const m = s.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+  if (!m) return null;
+  const ano = m[3]!.length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+  return new Date(ano, Number(m[2]!) - 1, Number(m[1]!));
 }
 
-export function PedidosTabela({
-  pedidos,
-  loading,
-  ordem,
-  onOrdem,
-  onOpen,
-}: {
-  pedidos: Pedido[];
-  loading: boolean;
-  ordem: Ordem;
-  onOrdem: (o: Ordem) => void;
-  onOpen: (id: string) => void;
-}) {
-  const total = pedidos.reduce((s, p) => s + (Number(p.valor) || 0), 0);
-  return (
-    <div className="min-h-0 flex-1 overflow-auto">
-      <table className="w-full min-w-[1200px] border-separate border-spacing-0 text-sm">
-        <thead className="sticky top-0 z-10 bg-muted text-left text-xs">
-          <tr>
-            {CABECALHO.map((c) => {
-              const ativa = ordem.chave === c.chave;
-              const Icone = !ativa ? ArrowUpDown : ordem.asc ? ArrowUp : ArrowDown;
-              return (
-                <th
-                  key={c.chave}
-                  aria-sort={ativa ? (ordem.asc ? "ascending" : "descending") : "none"}
-                  className={cn("whitespace-nowrap border-b px-2 py-2 font-semibold", c.className)}
-                >
-                  <button
-                    onClick={() => onOrdem({ chave: c.chave, asc: ativa ? !ordem.asc : true })}
-                    className={cn(
-                      "inline-flex items-center gap-1 hover:text-foreground",
-                      ativa ? "text-foreground" : "text-muted-foreground",
-                    )}
-                  >
-                    {c.titulo}
-                    <Icone className={cn("h-3 w-3", !ativa && "opacity-40")} />
-                  </button>
-                </th>
-              );
-            })}
-          </tr>
-        </thead>
-        <tbody>
-          {loading && (
-            <tr>
-              <td
-                colSpan={CABECALHO.length}
-                className="px-3 py-8 text-center text-muted-foreground"
-              >
-                Carregando pedidos…
-              </td>
-            </tr>
-          )}
-          {!loading && pedidos.length === 0 && (
-            <tr>
-              <td
-                colSpan={CABECALHO.length}
-                className="px-3 py-8 text-center text-muted-foreground"
-              >
-                Nenhum pedido com esses filtros.
-              </td>
-            </tr>
-          )}
-          {pedidos.map((p) => {
-            const col = COLUMNS.find((c) => c.id === p.status_pipeline);
-            const resp = RESPONSAVEIS.find((r) => r.value === p.responsavel);
-            const { validados, total: tot } = progressoChecklist(p);
-            return (
-              <tr
-                key={p.id}
-                onClick={() => onOpen(p.id)}
-                className={cn(
-                  "cursor-pointer hover:bg-accent [&>td]:border-b [&>td]:px-2 [&>td]:py-1.5",
-                  p.prioridade === "urgente" && "bg-danger-soft",
-                  p.prioridade === "moderado" && "bg-warning-soft",
-                )}
-              >
-                <td className="whitespace-nowrap font-semibold">#{p.numero_pedido}</td>
-                <td>{p.empresa}</td>
-                <td className="max-w-[260px]">
-                  <div className="truncate" title={p.razao_social ?? ""}>
-                    {p.razao_social || <span className="text-muted-foreground">—</span>}
-                  </div>
-                  {p.cnpj && (
-                    <div className="font-mono text-[11px] text-muted-foreground">{p.cnpj}</div>
-                  )}
-                </td>
-                <td>{p.codigo_cliente}</td>
-                <td className="whitespace-nowrap">
-                  {p.cidade}/{p.estado}
-                </td>
-                <td className="whitespace-nowrap text-right tabular-nums">{brl(p.valor)}</td>
-                <td>{p.tipo}</td>
-                <td className="whitespace-nowrap">{p.vendedor?.nome}</td>
-                <td className="whitespace-nowrap">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className={cn("h-2.5 w-2.5 rounded-full", resp?.color)} />
-                    {resp?.label ?? p.responsavel}
-                  </span>
-                </td>
-                <td className="whitespace-nowrap">
-                  {p.prioridade === "normal" ? (
-                    <span className="text-muted-foreground">Normal</span>
-                  ) : (
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase",
-                        p.prioridade === "urgente"
-                          ? "bg-destructive text-destructive-foreground"
-                          : "bg-warning text-primary-foreground",
-                      )}
-                    >
-                      <AlertTriangle className="h-3 w-3" />
-                      {nomePrioridade(p.prioridade)}
-                    </span>
-                  )}
-                </td>
-                <td className="whitespace-nowrap">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className={cn("h-2.5 w-2.5 rounded-sm", col?.color)} />
-                    {col?.label ?? p.status_pipeline}
-                  </span>
-                </td>
-                <td className="whitespace-nowrap tabular-nums">
-                  {tot ? (
-                    <span className={validados === tot ? "font-medium text-success-ink" : ""}>
-                      {validados}/{tot}
-                    </span>
-                  ) : (
-                    "—"
-                  )}
-                </td>
-                <td className="whitespace-nowrap text-xs">{dataCurta(p.created_at)}</td>
-                <td className="whitespace-nowrap text-xs">{dataCurta(p.updated_at)}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-        {pedidos.length > 0 && (
-          <tfoot className="sticky bottom-0 bg-muted text-xs font-semibold">
-            <tr className="[&>td]:border-t [&>td]:px-2 [&>td]:py-2">
-              <td colSpan={5}>{pedidos.length === 1 ? "1 pedido" : `${pedidos.length} pedidos`}</td>
-              <td className="whitespace-nowrap text-right tabular-nums">{brl(total)}</td>
-              <td colSpan={CABECALHO.length - 6} />
-            </tr>
-          </tfoot>
-        )}
-      </table>
-    </div>
-  );
+/** Lê o texto copiado da tabela do painel. */
+export function parseColado(texto: string): Pendencia[] {
+  const linhas = texto.split(/\r?\n/).filter((l) => l.trim());
+  if (linhas.length < 2) return [];
+  const sep = linhas[0]!.includes("\t") ? "\t" : ";";
+  const cab = linhas[0]!.split(sep).map(norm);
+  const idx: Partial<Record<keyof Pendencia, number>> = {};
+  
+  for (const [campo, re] of CAMPOS) {
+    const i = cab.findIndex((h, j) => re.test(h) && !Object.values(idx).includes(j));
+    if (i >= 0) idx[campo] = i;
+  }
+
+  // Ajustes específicos do layout do painel Castor
+  const nomeCli = cab.findIndex((h) => /nome.*cliente/.test(h));
+  const cli = cab.indexOf("cliente");
+  if (nomeCli >= 0 && cli >= 0) { idx.cliente = nomeCli; idx.codigo = cli; }
+  
+  // Garantir que a coluna 'Mot' seja mapeada corretamente logo após o pedido caso falhe o regex padrão
+  if (idx.motivo === undefined && idx.pedido !== undefined) {
+    const possivelMotivo = idx.pedido + 1;
+    if (possivelMotivo < cab.length) idx.motivo = possivelMotivo;
+  }
+
+  const marca = cab.indexOf("marca");
+
+  return linhas.slice(1).map((l) => {
+    const c = l.split(sep);
+    const g = (k: keyof Pendencia) => (idx[k] !== undefined ? (c[idx[k]!] ?? "").trim() : "");
+    return {
+      empresa: g("empresa"), 
+      codigo: g("codigo"), 
+      cliente: g("cliente"), 
+      pedido: g("pedido"),
+      emissao: parseData(g("emissao")), 
+      motivo: g("motivo"), 
+      pagamento: [g("pagamento"), marca >= 0 ? (c[marca] ?? "").trim() : ""].filter(Boolean).join(" "),
+      vendedor: g("vendedor"), 
+      valor: g("valor"),
+    };
+  }).filter((p) => p.pedido || p.codigo);
 }
+
+/** Classifica o tipo de pendência identificando o motivo 20 com segurança. */
+export function tipoDe(p: Pendencia): TipoPendencia {
+  const motivoLimpo = p.motivo.replace(/\D/g, "");
+  if (motivoLimpo === "20" || p.motivo === "20") return "motivo20";
+
+  const textoAnalise = norm(`${p.pedido} ${p.pagamento}`);
+
+  if (textoAnalise.includes("blu")) return "blu";
+  if (textoAnalise.includes("cielo") || textoAnalise.includes("tef")) return "cielo";
+
+  if (
+    textoAnalise.includes("ordem de p") || 
+    textoAnalise.includes("ordem de pagamento") || 
+    textoAnalise.includes("sem debito") || 
+    textoAnalise.includes("sem débito")
+  ) {
+    return "outros";
+  }
+  
+  if (/\d/.test(textoAnalise)) {
+    return "prazo";
+  }
+
+  return "outros";
+}
+
+export function diasEmAberto(emissao: Date | null, hoje = new Date()): number | null {
+  if (!emissao) return null;
+  const h = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  return Math.max(0, Math.round((h.getTime() - emissao.getTime()) / 86_400_000));
+}
+
+export const DIAS_CANCELAMENTO = 10;
+
+export const fmtData = (d: Date) =>
+  d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" });
+
+export function dataCancelamento(emissao: Date | null): string {
+  if (!emissao) return "-";
+  const d = new Date(emissao);
+  d.setDate(d.getDate() + DIAS_CANCELAMENTO);
+  return fmtData(d);
+}
+
+export function montarEmail(p: Pendencia, nomeVendedor: string, hoje = new Date()) {
+  const h = hoje.getHours();
+  const saud = h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
+  const primeiro = nomeVendedor.split(" ")[0] ?? "";
+  const linhaCli = `Código: ${p.codigo} - Cliente: ${p.cliente}`;
+  const assunto = `COD: ${p.codigo} - CLIENTE: ${p.cliente}`;
+  const tipo = tipoDe(p);
+  const textos: Record<TipoPendencia, string[]> = {
+    blu: [
+      "O pedido abaixo está pendente por falta de aprovação na BLU. Pedimos a gentileza de orientar o cliente a aprovar o pedido antes da data limite para evitar o cancelamento.",
+      "", linhaCli, `PEDIDO: ${p.pedido}`, `Data de cancelamento: ${dataCancelamento(p.emissao)}`, "",
+      "Observação: Os pedidos são liberados automaticamente após a aprovação do cliente no portal BLU, agendamentos de pagamento (aprovar o pedido sem saldo) não libera o pedido, nem evita o cancelamento. Caso o pedido seja cancelado, não será possível reenviá-lo, sendo necessário refazê-lo.",
+    ],
+    cielo: [
+      "O pedido abaixo está pendente por falta de crédito na Cielo. Pedimos a gentileza de orientar o cliente a inserir crédito na maquineta antes da data limite para evitar o cancelamento.",
+      "", linhaCli, `PEDIDO: ${p.pedido}`, `Data de cancelamento: ${dataCancelamento(p.emissao)}`, "",
+      "Observação: Lembrando que os pedidos são liberados de forma automática mediante ao saldo disponível (valores já processados pela Cielo e repassados à Castor). Caso o pedido seja cancelado é necessário refazê-lo",
+    ],
+    motivo20: [
+      "O Cliente relacionado abaixo está com título(s) em atraso no financeiro, caso ele não quite a(s) pendência(s) antes da data limite de cancelamento o pedido será cancelado. Caso tenha o(s) comprovante(s) por favor nos enviar para evitarmos o cancelamento do pedido.",
+      "", linhaCli, `PEDIDO: ${p.pedido}`, `Data de cancelamento: ${dataCancelamento(p.emissao)}`, "",
+      "Observação: Caso o pedido seja cancelado é necessário refazê-lo",
+    ],
+    prazo: [
+      "Segue o pedido abaixo, que está em análise e dentro do prazo.",
+      "", linhaCli, `PEDIDO: ${p.pedido}`,
+    ],
+    outros: [
+      "Segue o pedido abaixo para acompanhamento.",
+      "", linhaCli, `PEDIDO: ${p.pedido}`,
+    ],
+  };
+  const corpo = [`${saud}${primeiro ? `, ${primeiro}` : ""}`, "", ...textos[tipo] || textos.prazo, "", "Atenciosamente."].join("\n");
+  return { assunto, corpo };
+}
+
+export const BOOKMARKLET = "javascript:" + encodeURIComponent(`(function(){var t=[].slice.call(document.querySelectorAll('table')).sort(function(a,b){return b.rows.length-a.rows.length})[0];if(!t||t.rows.length<2){alert('A tabela ainda não carregou.');return}var L=[].map.call(t.rows,function(r){return [].map.call(r.cells,function(c){return c.innerText.replace(/\\s+/g,' ').trim()}).join('\\t')}).filter(function(l){return l.replace(/\\t/g,'').trim()});var x=L.join('\\n');var a=document.createElement('textarea');a.value=x;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();alert((L.length-1)+' pedidos copiados!')})()`);
