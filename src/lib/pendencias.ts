@@ -1,5 +1,5 @@
 /** Pedidos em aberto importados do sistema interno (copiar e colar a tabela). */
-export type TipoPendencia = "blu" | "cielo" | "motivo20" | "prazo";
+export type TipoPendencia = "blu" | "cielo" | "motivo20" | "prazo" | "outros";
 
 export interface Pendencia {
   empresa: string;
@@ -63,20 +63,33 @@ export function parseColado(texto: string): Pendencia[] {
   }).filter((p) => p.pedido || p.codigo);
 }
 
-/** Classifica o tipo de pendência com base nas regras refinadas. */
+/** Classifica o tipo de pendência garantindo a leitura correta do motivo 20 e separando ordens de pagamento do prazo. */
 export function tipoDe(p: Pendencia): TipoPendencia {
-  if (p.motivo.replace(/\D/g, "") === "20") return "motivo20";
-  
-  // Junta o texto do pedido e do pagamento para garantir uma busca ampla (ex: Cielo, Blu)
+  // Extrai qualquer número presente no campo motivo (ex: "Motivo 20" -> "20")
+  const numMotivo = p.motivo.replace(/\D/g, "");
+  if (numMotivo === "20") return "motivo20";
+
   const textoAnalise = norm(`${p.pedido} ${p.pagamento}`);
 
   if (textoAnalise.includes("blu")) return "blu";
   if (textoAnalise.includes("cielo") || textoAnalise.includes("tef")) return "cielo";
+
+  // Identifica termos descritivos que NÃO devem ir para a aba de prazo (como ordem de pagamento, sem débito, etc.)
+  if (
+    textoAnalise.includes("ordem de p") || 
+    textoAnalise.includes("ordem de pagamento") || 
+    textoAnalise.includes("sem debito") || 
+    textoAnalise.includes("sem débito")
+  ) {
+    return "outros";
+  }
   
-  // O pedido só vai para a aba "prazo" se realmente contiver números (ex: 30/60/90, 20 dias).
-  // Caso contrário (como "ORDEM DE PAGAMENTO" ou "SEM DEBITO"), ele cai como prazo por fallback seguro, 
-  // mas você pode ajustar se quiser tratá-los separadamente.
-  return "prazo";
+  // Apenas se contiver números e não for os casos acima, classifica como prazo
+  if (/\d/.test(textoAnalise)) {
+    return "prazo";
+  }
+
+  return "outros";
 }
 
 export function diasEmAberto(emissao: Date | null, hoje = new Date()): number | null {
@@ -109,7 +122,7 @@ export function montarEmail(p: Pendencia, nomeVendedor: string, hoje = new Date(
     blu: [
       "O pedido abaixo está pendente por falta de aprovação na BLU. Pedimos a gentileza de orientar o cliente a aprovar o pedido antes da data limite para evitar o cancelamento.",
       "", linhaCli, `PEDIDO: ${p.pedido}`, `Data de cancelamento: ${dataCancelamento(p.emissao)}`, "",
-      "Observação: Os pedidos são liberados automaticamente após a aprovação do cliente no portal BLU, agendamentos de pagamento (aprovar o pedido sem saldo) não libera o pedido, nem evita o cancelamento. Caso o pedido seja cancelado, não será possível reenviá-lo, sendo necessário refazê-lo.",
+      "Observação: Os pedidos são liberados automaticamente após a aprovação do cliente no portal BLU, agendamentos de pagamento (aprovar o pedido sem saldo) não libera o pedido, nem evita o cancelamento. Caso o pedido seja cancelado, não será possível reenviá-lo, sendo necessário refazه‌-lo.",
     ],
     cielo: [
       "O pedido abaixo está pendente por falta de crédito na Cielo. Pedimos a gentileza de orientar o cliente a inserir crédito na maquineta antes da data limite para evitar o cancelamento.",
@@ -125,8 +138,12 @@ export function montarEmail(p: Pendencia, nomeVendedor: string, hoje = new Date(
       "Segue o pedido abaixo, que está em análise e dentro do prazo.",
       "", linhaCli, `PEDIDO: ${p.pedido}`,
     ],
+    outros: [
+      "Segue o pedido abaixo para acompanhamento.",
+      "", linhaCli, `PEDIDO: ${p.pedido}`,
+    ],
   };
-  const corpo = [`${saud}${primeiro ? `, ${primeiro}` : ""}`, "", ...textos[tipo], "", "Atenciosamente."].join("\n");
+  const corpo = [`${saud}${primeiro ? `, ${primeiro}` : ""}`, "", ...textos[tipo] || textos.prazo, "", "Atenciosamente."].join("\n");
   return { assunto, corpo };
 }
 
