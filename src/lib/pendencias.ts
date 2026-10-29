@@ -16,14 +16,14 @@ export interface Pendencia {
 const norm = (s: string) =>
   s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
-/** Descobre a coluna pelo nome do cabeçalho. */
+/** Descobre a coluna pelo nome do cabeçalho (incluindo "mot" para capturar perfeitamente). */
 const CAMPOS: [keyof Pendencia, RegExp][] = [
   ["empresa", /^(emp|empresa|filial)/],
   ["codigo", /^(cod|codigo)( ?cli| do cliente)?$|cod.*cliente/],
   ["cliente", /cliente|razao|nome/],
   ["pedido", /pedido|^ped/],
   ["emissao", /emissao|^data|dt/],
-  ["motivo", /motivo|^mot/],
+  ["motivo", /^mot(ivo)?/], // Captura "Mot" ou "Motivo"
   ["pagamento", /pagamento|condicao|cond|forma|bandeira/],
   ["vendedor", /vendedor|repres/],
   ["valor", /valor|total/],
@@ -63,18 +63,16 @@ export function parseColado(texto: string): Pendencia[] {
   }).filter((p) => p.pedido || p.codigo);
 }
 
-/** Classifica o tipo de pendência garantindo a leitura correta do motivo 20 e separando ordens de pagamento do prazo. */
+/** Classifica o tipo de pendência identificando o motivo 20 corretamente. */
 export function tipoDe(p: Pendencia): TipoPendencia {
-  // Extrai qualquer número presente no campo motivo (ex: "Motivo 20" -> "20")
-  const numMotivo = p.motivo.replace(/\D/g, "");
-  if (numMotivo === "20") return "motivo20";
+  const motivoLimpo = p.motivo.replace(/\D/g, "");
+  if (motivoLimpo === "20" || p.motivo.includes("20")) return "motivo20";
 
   const textoAnalise = norm(`${p.pedido} ${p.pagamento}`);
 
   if (textoAnalise.includes("blu")) return "blu";
   if (textoAnalise.includes("cielo") || textoAnalise.includes("tef")) return "cielo";
 
-  // Identifica termos descritivos que NÃO devem ir para a aba de prazo (como ordem de pagamento, sem débito, etc.)
   if (
     textoAnalise.includes("ordem de p") || 
     textoAnalise.includes("ordem de pagamento") || 
@@ -84,7 +82,6 @@ export function tipoDe(p: Pendencia): TipoPendencia {
     return "outros";
   }
   
-  // Apenas se contiver números e não for os casos acima, classifica como prazo
   if (/\d/.test(textoAnalise)) {
     return "prazo";
   }
@@ -98,7 +95,6 @@ export function diasEmAberto(emissao: Date | null, hoje = new Date()): number | 
   return Math.max(0, Math.round((h.getTime() - emissao.getTime()) / 86_400_000));
 }
 
-/** Prazo até o cancelamento automático, em dias a partir da emissão. */
 export const DIAS_CANCELAMENTO = 10;
 
 export const fmtData = (d: Date) =>
@@ -122,7 +118,7 @@ export function montarEmail(p: Pendencia, nomeVendedor: string, hoje = new Date(
     blu: [
       "O pedido abaixo está pendente por falta de aprovação na BLU. Pedimos a gentileza de orientar o cliente a aprovar o pedido antes da data limite para evitar o cancelamento.",
       "", linhaCli, `PEDIDO: ${p.pedido}`, `Data de cancelamento: ${dataCancelamento(p.emissao)}`, "",
-      "Observação: Os pedidos são liberados automaticamente após a aprovação do cliente no portal BLU, agendamentos de pagamento (aprovar o pedido sem saldo) não libera o pedido, nem evita o cancelamento. Caso o pedido seja cancelado, não será possível reenviá-lo, sendo necessário refazه‌-lo.",
+      "Observação: Os pedidos são liberados automaticamente após a aprovação do cliente no portal BLU, agendamentos de pagamento (aprovar o pedido sem saldo) não libera o pedido, nem evita o cancelamento. Caso o pedido seja cancelado, não será possível reenviá-lo, sendo necessário refazê-lo.",
     ],
     cielo: [
       "O pedido abaixo está pendente por falta de crédito na Cielo. Pedimos a gentileza de orientar o cliente a inserir crédito na maquineta antes da data limite para evitar o cancelamento.",
@@ -131,7 +127,7 @@ export function montarEmail(p: Pendencia, nomeVendedor: string, hoje = new Date(
     ],
     motivo20: [
       "O Cliente relacionado abaixo está com título(s) em atraso no financeiro, caso ele não quite a(s) pendência(s) antes da data limite de cancelamento o pedido será cancelado. Caso tenha o(s) comprovante(s) por favor nos enviar para evitarmos o cancelamento do pedido.",
-      "", linhaCli, `PEDIDO: ${p.pedido}`, `Data de cancelamento: ${dataCancelamento(p.emissao)}`, "",
+      "", linhaCli, `PEDIDE: ${p.pedido}`, `Data de cancelamento: ${dataCancelamento(p.emissao)}`, "",
       "Observação: Caso o pedido seja cancelado é necessário refazê-lo",
     ],
     prazo: [
@@ -147,5 +143,4 @@ export function montarEmail(p: Pendencia, nomeVendedor: string, hoje = new Date(
   return { assunto, corpo };
 }
 
-/** Favorito do navegador: lê a tabela do painel aberto e copia para a área de transferência. */
 export const BOOKMARKLET = "javascript:" + encodeURIComponent(`(function(){var t=[].slice.call(document.querySelectorAll('table')).sort(function(a,b){return b.rows.length-a.rows.length})[0];if(!t||t.rows.length<2){alert('A tabela ainda não carregou. Aguarde a página terminar de carregar e clique de novo.');return}var L=[].map.call(t.rows,function(r){return [].map.call(r.cells,function(c){return c.innerText.replace(/\\s+/g,' ').trim()}).join('\\t')}).filter(function(l){return l.replace(/\\t/g,'').trim()});var x=L.join('\\n');var a=document.createElement('textarea');a.value=x;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();alert((L.length-1)+' pedidos copiados! Agora abra Pedidos em aberto e clique em Colar do painel.')})()`);
