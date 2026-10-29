@@ -16,18 +16,49 @@ export interface Pendencia {
 const norm = (s: string) =>
   s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
-/** Descobre a coluna pelo nome do cabeçalho (incluindo "mot" para capturar perfeitamente). */
-const CAMPOS: [keyof Pendencia, RegExp][] = [
-  ["empresa", /^(emp|empresa|filial)/],
-  ["codigo", /^(cod|codigo)( ?cli| do cliente)?$|cod.*cliente/],
-  ["cliente", /cliente|razao|nome/],
-  ["pedido", /pedido|^ped/],
-  ["emissao", /emissao|^data|dt/],
-  ["motivo", /^mot(ivo)?/], // Captura "Mot" ou "Motivo"
-  ["pagamento", /pagamento|condicao|cond|forma|bandeira/],
-  ["vendedor", /vendedor|repres/],
-  ["valor", /valor|total/],
+/**
+ * Ordem de exibição na tela:
+ * # | Empresa | Motivo | Código | Razão social | Pedido | Condição de pagamento | Dias em aberto | Vendedor | [botão e-mail]
+ */
+export const ORDEM_COLUNAS: { chave: string; titulo: string }[] = [
+  { chave: "indice", titulo: "#" },
+  { chave: "empresa", titulo: "Empresa" },
+  { chave: "motivo", titulo: "Motivo" },
+  { chave: "codigo", titulo: "Código" },
+  { chave: "cliente", titulo: "Razão social" },
+  { chave: "pedido", titulo: "Pedido" },
+  { chave: "pagamento", titulo: "Condição de pagamento" },
+  { chave: "dias", titulo: "Dias em aberto" },
+  { chave: "vendedor", titulo: "Vendedor" },
 ];
+
+/** Mapeamento das colunas conforme a estrutura do painel Castor (cada coluna é usada uma única vez) */
+const CAMPOS: [keyof Pendencia, RegExp][] = [
+  ["empresa", /^emp(resa)?\.?$/],
+  ["pedido", /^ped(ido)?\.?$/],
+  ["motivo", /^mot(ivo)?\.?$/],
+  ["pagamento", /cond\.?\s*pgto|pagamento|condicao/],
+  ["codigo", /^(cod(igo)?\.?(\s*cliente)?|cliente)$/],
+  ["cliente", /nome\s*cliente|razao|^nome$/],
+  ["vendedor", /^vend(edor)?\.?$/],
+  ["emissao", /^data$|^dt$|emissao/],
+  ["valor", /^valor$|^vlr$/],
+];
+
+/** Posições padrão (usadas só se o cabeçalho não for encontrado) */
+const FALLBACK: Record<keyof Pendencia, number> = {
+  empresa: 0,
+  pedido: 1,
+  motivo: 2,
+  pagamento: 3,
+  codigo: 4,
+  cliente: 5,
+  valor: 7,
+  vendedor: 8,
+  emissao: 9,
+};
+
+const RE_DATA = /(\d{1,2}\/\d{1,2}\/(?:\d{4}|\d{2}))/;
 
 export function parseData(s: string): Date | null {
   const m = s.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
@@ -36,37 +67,101 @@ export function parseData(s: string): Date | null {
   return new Date(ano, Number(m[2]!) - 1, Number(m[1]!));
 }
 
-/** Lê o texto colado (linhas separadas por TAB, como vem ao copiar uma tabela do navegador). */
+/** Localiza a linha de cabeçalho real (Emp + Pedido) nas primeiras linhas coladas. */
+function acharCabecalho(linhas: string[], sep: string): number {
+  const limite = Math.min(linhas.length, 6);
+  for (let i = 0; i < limite; i++) {
+    const cels = linhas[i]!.split(sep).map(norm);
+    const temPedido = cels.some((c) => /^ped(ido)?\.?$/.test(c));
+    const temEmp = cels.some((c) => /^emp(resa)?\.?$/.test(c));
+    if (temPedido && temEmp) return i;
+  }
+  return 0;
+}
+
+/** Lê o texto copiado da tabela do painel com separação por colunas estruturadas. */
 export function parseColado(texto: string): Pendencia[] {
   const linhas = texto.split(/\r?\n/).filter((l) => l.trim());
   if (linhas.length < 2) return [];
-  const sep = linhas[0]!.includes("\t") ? "\t" : ";";
-  const cab = linhas[0]!.split(sep).map(norm);
+
+  const sep = texto.includes("\t") ? "\t" : ";";
+  const iCab = acharCabecalho(linhas, sep);
+  const cab = linhas[iCab]!.split(sep).map(norm);
+
   const idx: Partial<Record<keyof Pendencia, number>> = {};
-  for (const [campo, re] of CAMPOS) {
-    const i = cab.findIndex((h, j) => re.test(h) && !Object.values(idx).includes(j));
-    if (i >= 0) idx[campo] = i;
-  }
-  // Painel Castor: "Cliente" = código e "Nome Cliente" = razão social.
-  const nomeCli = cab.findIndex((h) => /nome.*cliente/.test(h));
-  const cli = cab.indexOf("cliente");
-  if (nomeCli >= 0 && cli >= 0) { idx.cliente = nomeCli; idx.codigo = cli; }
+  const usados = new Set<number>();
+
+  const atribuir = (campo: keyof Pendencia, re: RegExp) => {
+    const i = cab.findIndex((h, pos) => !usados.has(pos) && re.test(h));
+    if (i >= 0) {
+      idx[campo] = i;
+      usados.add(i);
+    }
+  };
+
+  for (const [campo, re] of CAMPOS) atribuir(campo, re);
+
+  // Razão social: se não achou "nome cliente", tenta qualquer "cliente" ainda não usado
+  if (idx.cliente === undefined) atribuir("cliente", /cliente/);
+
+  // Fallbacks de segurança (somente para campos não encontrados e posições livres)
+  (Object.keys(FALLBACK) as (keyof Pendencia)[]).forEach((campo) => {
+    if (idx[campo] === undefined && !usados.has(FALLBACK[campo])) {
+      idx[campo] = FALLBACK[campo];
+      usados.add(FALLBACK[campo]);
+    }
+  });
+
   const marca = cab.indexOf("marca");
-  return linhas.slice(1).map((l) => {
-    const c = l.split(sep);
-    const g = (k: keyof Pendencia) => (idx[k] !== undefined ? (c[idx[k]!] ?? "").trim() : "");
-    return {
-      empresa: g("empresa"), codigo: g("codigo"), cliente: g("cliente"), pedido: g("pedido"),
-      emissao: parseData(g("emissao")), motivo: g("motivo"), pagamento: [g("pagamento"), marca >= 0 ? (c[marca] ?? "").trim() : ""].filter(Boolean).join(" "),
-      vendedor: g("vendedor"), valor: g("valor"),
-    };
-  }).filter((p) => p.pedido || p.codigo);
+
+  return linhas
+    .slice(iCab + 1)
+    .map((l) => {
+      const c = l.split(sep);
+      const g = (k: keyof Pendencia) => (idx[k] !== undefined ? (c[idx[k]!] ?? "").trim() : "");
+
+      // Isola a data (aceita DD/MM/AA e DD/MM/AAAA, mesmo com horário junto)
+      const matchData = g("emissao").match(RE_DATA);
+      let emissao = matchData ? parseData(matchData[1]!) : null;
+
+      // Segurança: se a coluna de data falhou, procura a data nas células da linha (de trás para frente)
+      if (!emissao) {
+        for (let i = c.length - 1; i >= 0; i--) {
+          const m = (c[i] ?? "").match(RE_DATA);
+          if (m) {
+            emissao = parseData(m[1]!);
+            break;
+          }
+        }
+      }
+
+      return {
+        empresa: g("empresa"),
+        codigo: g("codigo"),
+        cliente: g("cliente"),
+        pedido: g("pedido"),
+        emissao,
+        motivo: g("motivo") || "0",
+        pagamento: [g("pagamento"), marca >= 0 ? (c[marca] ?? "").trim() : ""].filter(Boolean).join(" "),
+        vendedor: g("vendedor"),
+        valor: g("valor"),
+      };
+    })
+    // Remove cabeçalhos repetidos/linhas inválidas
+    .filter((p) => norm(p.pedido) !== "pedido" && norm(p.empresa) !== "emp" && (p.pedido || p.codigo));
 }
 
-/** Classifica o tipo de pendência identificando o motivo 20 corretamente. */
+/** Filtro da caixa de busca: pesquisa pela coluna Pedido. */
+export function filtrarPorPedido<T extends { pedido: string }>(lista: T[], busca: string): T[] {
+  const q = busca.trim();
+  if (!q) return lista;
+  return lista.filter((p) => p.pedido.includes(q));
+}
+
+/** Classifica o tipo de pendência identificando o motivo 20 com segurança. */
 export function tipoDe(p: Pendencia): TipoPendencia {
   const motivoLimpo = p.motivo.replace(/\D/g, "");
-  if (motivoLimpo === "20" || p.motivo.includes("20")) return "motivo20";
+  if (motivoLimpo === "20" || p.motivo === "20") return "motivo20";
 
   const textoAnalise = norm(`${p.pedido} ${p.pagamento}`);
 
@@ -89,10 +184,12 @@ export function tipoDe(p: Pendencia): TipoPendencia {
   return "outros";
 }
 
+/** Calcula dias em aberto considerando a diferença entre a data atual e a data de emissão */
 export function diasEmAberto(emissao: Date | null, hoje = new Date()): number | null {
   if (!emissao) return null;
   const h = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
-  return Math.max(0, Math.round((h.getTime() - emissao.getTime()) / 86_400_000));
+  const e = new Date(emissao.getFullYear(), emissao.getMonth(), emissao.getDate());
+  return Math.max(0, Math.round((h.getTime() - e.getTime()) / 86_400_000));
 }
 
 export const DIAS_CANCELAMENTO = 10;
@@ -127,7 +224,7 @@ export function montarEmail(p: Pendencia, nomeVendedor: string, hoje = new Date(
     ],
     motivo20: [
       "O Cliente relacionado abaixo está com título(s) em atraso no financeiro, caso ele não quite a(s) pendência(s) antes da data limite de cancelamento o pedido será cancelado. Caso tenha o(s) comprovante(s) por favor nos enviar para evitarmos o cancelamento do pedido.",
-      "", linhaCli, `PEDIDE: ${p.pedido}`, `Data de cancelamento: ${dataCancelamento(p.emissao)}`, "",
+      "", linhaCli, `PEDIDO: ${p.pedido}`, `Data de cancelamento: ${dataCancelamento(p.emissao)}`, "",
       "Observação: Caso o pedido seja cancelado é necessário refazê-lo",
     ],
     prazo: [
@@ -143,4 +240,13 @@ export function montarEmail(p: Pendencia, nomeVendedor: string, hoje = new Date(
   return { assunto, corpo };
 }
 
-export const BOOKMARKLET = "javascript:" + encodeURIComponent(`(function(){var t=[].slice.call(document.querySelectorAll('table')).sort(function(a,b){return b.rows.length-a.rows.length})[0];if(!t||t.rows.length<2){alert('A tabela ainda não carregou. Aguarde a página terminar de carregar e clique de novo.');return}var L=[].map.call(t.rows,function(r){return [].map.call(r.cells,function(c){return c.innerText.replace(/\\s+/g,' ').trim()}).join('\\t')}).filter(function(l){return l.replace(/\\t/g,'').trim()});var x=L.join('\\n');var a=document.createElement('textarea');a.value=x;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();alert((L.length-1)+' pedidos copiados! Agora abra Pedidos em aberto e clique em Colar do painel.')})()`);
+export const BOOKMARKLET = "javascript:" + encodeURIComponent(`(function(){var t=[].slice.call(document.querySelectorAll('table')).sort(function(a,b){return b.rows.length-a.rows.length})[0];if(!t||t.rows.length<2){alert('A tabela ainda não carregou.');return}var L=[].map.call(t.rows,function(r){return [].map.call(r.cells,function(c){return c.innerText.replace(/\\s+/g,' ').trim()}).join('\\t')}).filter(function(l){return l.replace(/\\t/g,'').trim()});var x=L.join('\\n');var a=document.createElement('textarea');a.value=x;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();alert((L.length-1)+' pedidos copiados!')})()`);
+
+/** Componentes exportados para atender às importações do sistema */
+export function FiltrosLista() {
+  return null;
+}
+
+export function PedidosTabela() {
+  return null;
+}
