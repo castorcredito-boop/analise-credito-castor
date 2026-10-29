@@ -67,11 +67,57 @@ export function parseData(s: string): Date | null {
   return new Date(ano, Number(m[2]!) - 1, Number(m[1]!));
 }
 
+/** Converte o HTML copiado do site (Ctrl+C na tabela) no mesmo texto que o bookmarklet gerava. */
+export function htmlParaTexto(html: string): string | null {
+  if (typeof DOMParser === "undefined") return null;
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const tabelas = Array.from(doc.querySelectorAll("table"));
+  if (!tabelas.length) return null;
+  const t = tabelas.sort((a, b) => b.rows.length - a.rows.length)[0]!;
+  if (t.rows.length < 2) return null;
+  const linhas = Array.from(t.rows)
+    .map((r) =>
+      Array.from(r.cells)
+        .map((c) => (c.textContent ?? "").replace(/\s+/g, " ").trim())
+        .join("\t"),
+    )
+    .filter((l) => l.replace(/\t/g, "").trim());
+  return linhas.length >= 2 ? linhas.join("\n") : null;
+}
+
+/** Separa em linhas/células e religa linhas quebradas (células com quebra de linha dentro). */
+function montarLinhas(texto: string, sep: string): string[][] {
+  const brutas = texto
+    .split(/\r?\n/)
+    .filter((l) => l.trim())
+    .map((l) => l.split(sep).map((c) => c.replace(/\s+/g, " ").trim()));
+
+  // Nº esperado de colunas = valor mais frequente entre as linhas
+  const freq = new Map<number, number>();
+  brutas.forEach((r) => r.length > 1 && freq.set(r.length, (freq.get(r.length) ?? 0) + 1));
+  let N = 0, melhor = 0;
+  freq.forEach((qtd, tam) => { if (qtd > melhor) { melhor = qtd; N = tam; } });
+  if (!N) return brutas;
+
+  const juntas: string[][] = [];
+  let buf: string[] | null = null;
+  for (const r of brutas) {
+    if (!buf) buf = [...r];
+    else {
+      buf[buf.length - 1] = `${buf[buf.length - 1]} ${r[0] ?? ""}`.trim();
+      buf.push(...r.slice(1));
+    }
+    if (buf.length >= N) { juntas.push(buf); buf = null; }
+  }
+  if (buf) juntas.push(buf);
+  return juntas;
+}
+
 /** Localiza a linha de cabeçalho real (Emp + Pedido) nas primeiras linhas coladas. */
-function acharCabecalho(linhas: string[], sep: string): number {
+function acharCabecalho(linhas: string[][]): number {
   const limite = Math.min(linhas.length, 6);
   for (let i = 0; i < limite; i++) {
-    const cels = linhas[i]!.split(sep).map(norm);
+    const cels = linhas[i]!.map(norm);
     const temPedido = cels.some((c) => /^ped(ido)?\.?$/.test(c));
     const temEmp = cels.some((c) => /^emp(resa)?\.?$/.test(c));
     if (temPedido && temEmp) return i;
@@ -81,12 +127,12 @@ function acharCabecalho(linhas: string[], sep: string): number {
 
 /** Lê o texto copiado da tabela do painel com separação por colunas estruturadas. */
 export function parseColado(texto: string): Pendencia[] {
-  const linhas = texto.split(/\r?\n/).filter((l) => l.trim());
+  const sep = texto.includes("\t") ? "\t" : ";";
+  const linhas = montarLinhas(texto, sep);
   if (linhas.length < 2) return [];
 
-  const sep = texto.includes("\t") ? "\t" : ";";
-  const iCab = acharCabecalho(linhas, sep);
-  const cab = linhas[iCab]!.split(sep).map(norm);
+  const iCab = acharCabecalho(linhas);
+  const cab = linhas[iCab]!.map(norm);
 
   const idx: Partial<Record<keyof Pendencia, number>> = {};
   const usados = new Set<number>();
@@ -114,20 +160,9 @@ export function parseColado(texto: string): Pendencia[] {
 
   const marca = cab.indexOf("marca");
 
-  // Cópia normal do site: se alguma célula veio com quebra de linha, junta de volta na linha do pedido
-  let dados = linhas.slice(iCab + 1);
-  if (sep === "\t" && cab[0] === "#") {
-    const juntas: string[] = [];
-    for (const l of dados) {
-      if (juntas.length === 0 || /^\s*\d+\t/.test(l)) juntas.push(l);
-      else juntas[juntas.length - 1] += " " + l.trim();
-    }
-    dados = juntas;
-  }
-
-  return dados
-    .map((l) => {
-      const c = l.split(sep);
+  return linhas
+    .slice(iCab + 1)
+    .map((c) => {
       const g = (k: keyof Pendencia) => (idx[k] !== undefined ? (c[idx[k]!] ?? "").trim() : "");
 
       // Isola a data (aceita DD/MM/AA e DD/MM/AAAA, mesmo com horário junto)
