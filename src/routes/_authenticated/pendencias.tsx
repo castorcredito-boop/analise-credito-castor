@@ -1,11 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ClipboardEvent } from "react";
 import { ArrowLeft, ClipboardPaste, Mail, Search, Trash2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import type { Vendedor } from "@/types";
 import {
-  diasEmAberto, montarEmail, parseColado, tipoDe,
+  diasEmAberto, htmlParaTexto, montarEmail, parseColado, tipoDe,
   type Pendencia, type TipoPendencia,
 } from "@/lib/pendencias";
 
@@ -30,6 +30,21 @@ const ABAS: { id: TipoPendencia | "todos"; label: string }[] = [
 ];
 const KEY = "pendencias-coladas";
 
+/** Lê a área de transferência preferindo o HTML (mantém a estrutura da tabela). */
+async function lerClipboard(): Promise<string> {
+  try {
+    const itens = await navigator.clipboard.read();
+    for (const it of itens) {
+      if (it.types.includes("text/html")) {
+        const html = await (await it.getType("text/html")).text();
+        const t = htmlParaTexto(html);
+        if (t) return t;
+      }
+    }
+  } catch { /* cai para readText */ }
+  return navigator.clipboard.readText();
+}
+
 function PendenciasPage() {
   const [texto, setTexto] = useState("");
   const [lista, setLista] = useState<Pendencia[]>([]);
@@ -46,8 +61,16 @@ function PendenciasPage() {
   }, []);
 
   async function colarDoPainel() {
-    try { importar(await navigator.clipboard.readText()); }
+    try { importar(await lerClipboard()); }
     catch { alert("Não consegui ler a área de transferência. Cole com Ctrl + V no campo abaixo."); setColar(true); }
+  }
+
+  // Colar direto no campo (Ctrl+V): converte a tabela copiada e importa na hora
+  function aoColar(e: ClipboardEvent<HTMLTextAreaElement>) {
+    e.preventDefault();
+    const html = e.clipboardData.getData("text/html");
+    const t = (html && htmlParaTexto(html)) || e.clipboardData.getData("text/plain");
+    importar(t);
   }
 
   function importar(bruto = texto) {
@@ -107,8 +130,8 @@ function PendenciasPage() {
 
       {colar && (
         <div className="space-y-2 border-b bg-muted p-4">
-          <p className="text-sm"><b>Como atualizar:</b> no painel, selecione a tabela inteira (da linha de títulos até o último pedido) e copie com <b>Ctrl + C</b>. Depois clique em <b>Colar do painel</b> ou cole abaixo com <b>Ctrl + V</b> e clique em <b>Importar</b>.</p>
-          <textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={6}
+          <p className="text-sm"><b>Como atualizar:</b> no painel, selecione a tabela inteira (da linha de títulos até o último pedido) e copie com <b>Ctrl + C</b>. Depois clique em <b>Colar do painel</b> ou cole abaixo com <b>Ctrl + V</b> (a importação é feita na hora).</p>
+          <textarea value={texto} onChange={(e) => setTexto(e.target.value)} onPaste={aoColar} rows={6}
             className="w-full rounded-lg border bg-card p-2 font-mono text-xs" placeholder="Cole aqui a tabela de pedidos..." />
           <div className="flex gap-2">
             <button onClick={() => importar()} className="rounded-lg bg-primary px-3 py-1 text-sm font-medium text-primary-foreground">Importar</button>
