@@ -1,0 +1,8 @@
+// Configuração do Worker na Cloudflare. O build (nitro) junta este arquivo com o que ele gera
+// em .output/server/wrangler.json.
+// - name: o mesmo nome do Worker no painel da Cloudflare.
+// - previews: exigido pelo "npx wrangler preview", que publica o preview de cada PR.
+{
+  "name": "analise-credito-castor",
+  "previews": {}
+}

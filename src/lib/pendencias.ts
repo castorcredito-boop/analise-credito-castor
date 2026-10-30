@@ -237,6 +237,37 @@ export function diasEmAberto(emissao: Date | null, hoje = new Date()): number | 
   return Math.max(0, Math.round((h.getTime() - e.getTime()) / 86_400_000));
 }
 
+type VendedorCadastro = { nome: string; email: string; nome_completo?: string | null };
+
+const normNome = (s: string) => norm(s).replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
+
+/**
+ * Acha o vendedor cadastrado pelo nome que vem no painel de Pedidos em aberto, comparando com o
+ * Nome completo do cadastro (sem acento e sem diferença de maiúsculas). Aceita o nome cortado
+ * pelo painel ("JOAO CARLOS DA SIL"). Se não achar, tenta pelo primeiro nome, quando só um bate.
+ */
+export function acharVendedor<V extends VendedorCadastro>(nomePainel: string, vendedores: V[]): V | undefined {
+  const n = normNome(nomePainel);
+  if (!n) return undefined;
+  const completos = vendedores.filter((v) => normNome(v.nome_completo ?? ""));
+  const exato = completos.find((v) => normNome(v.nome_completo!) === n);
+  if (exato) return exato;
+  const parecidos = completos.filter((v) => {
+    const c = normNome(v.nome_completo!);
+    return (n.length >= 4 && c.startsWith(n)) || n.startsWith(`${c} `);
+  });
+  if (parecidos.length === 1) return parecidos[0];
+  const primeiro = n.split(" ")[0]!;
+  const peloNome = vendedores.filter((v) => normNome(v.nome) === primeiro || normNome(v.nome) === n);
+  return peloNome.length === 1 ? peloNome[0] : undefined;
+}
+
+/** Nome curto para o "Bom dia, Eleandro": o Nome do cadastro ou, sem cadastro, o primeiro nome do painel. */
+export function nomeCurto(nomePainel: string, vendedor?: { nome: string }) {
+  const n = (vendedor?.nome || nomePainel).trim().split(/\s+/)[0] ?? "";
+  return n ? n.charAt(0).toUpperCase() + n.slice(1).toLowerCase() : "";
+}
+
 export const DIAS_CANCELAMENTO = 10;
 
 export const fmtData = (d: Date) =>
@@ -249,10 +280,11 @@ export function dataCancelamento(emissao: Date | null): string {
   return fmtData(d);
 }
 
+/** nomeVendedor: o nome curto do vendedor (o Nome do cadastro). */
 export function montarEmail(p: Pendencia, nomeVendedor: string, hoje = new Date()) {
   const h = hoje.getHours();
   const saud = h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
-  const primeiro = nomeVendedor.split(" ")[0] ?? "";
+  const primeiro = nomeVendedor.trim().split(/\s+/)[0] ?? "";
   const linhaCli = `Código: ${p.codigo} - Cliente: ${p.cliente}`;
   const assunto = `COD: ${p.codigo} - CLIENTE: ${p.cliente}`;
   const tipo = tipoDe(p);

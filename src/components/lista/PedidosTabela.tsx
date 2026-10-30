@@ -1,252 +1,287 @@
-/** Pedidos em aberto importados do sistema interno (copiar e colar a tabela). */
-export type TipoPendencia = "blu" | "cielo" | "motivo20" | "prazo" | "outros";
+import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, FilterX } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { brl } from "@/lib/rules";
+import {
+  FILTROS_VAZIOS,
+  distintos,
+  nomePrioridade,
+  progressoChecklist,
+  type Chave,
+  type Filtros,
+  type Ordem,
+} from "@/lib/pedidos-lista";
+import { COLUMNS, PRIORIDADES, RESPONSAVEIS, type Pedido, type Vendedor } from "@/types";
 
-export interface Pendencia {
-  empresa: string;
-  codigo: string;
-  cliente: string;
-  pedido: string;
-  emissao: Date | null;
-  motivo: string;
-  pagamento: string;
-  vendedor: string;
-  valor: string;
-}
+const field =
+  "h-8 rounded-md border bg-card px-2 text-xs outline-none focus:ring-2 focus:ring-ring/30";
 
-const norm = (s: string) =>
-  s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-
-/**
- * Ordem de exibição na tela:
- * # | Empresa | Motivo | Código | Razão social | Pedido | Condição de pagamento | Dias em aberto | Vendedor | [botão e-mail]
- */
-export const ORDEM_COLUNAS: { chave: string; titulo: string }[] = [
-  { chave: "indice", titulo: "#" },
-  { chave: "empresa", titulo: "Empresa" },
-  { chave: "motivo", titulo: "Motivo" },
-  { chave: "codigo", titulo: "Código" },
-  { chave: "cliente", titulo: "Razão social" },
-  { chave: "pedido", titulo: "Pedido" },
-  { chave: "pagamento", titulo: "Condição de pagamento" },
-  { chave: "dias", titulo: "Dias em aberto" },
+const CABECALHO: { chave: Chave; titulo: string; className?: string }[] = [
+  { chave: "numero_pedido", titulo: "Pedido" },
+  { chave: "empresa", titulo: "Emp." },
+  { chave: "razao_social", titulo: "Cliente" },
+  { chave: "codigo_cliente", titulo: "Cód." },
+  { chave: "cidade", titulo: "Cidade/UF" },
+  { chave: "valor", titulo: "Valor", className: "text-right" },
+  { chave: "tipo", titulo: "Operação" },
   { chave: "vendedor", titulo: "Vendedor" },
+  { chave: "responsavel", titulo: "Responsável" },
+  { chave: "prioridade", titulo: "Prioridade" },
+  { chave: "status", titulo: "Status" },
+  { chave: "checklist", titulo: "Checklist" },
+  { chave: "created_at", titulo: "Entrada" },
+  { chave: "updated_at", titulo: "Atualizado" },
 ];
 
-/** Mapeamento das colunas conforme a estrutura do painel Castor (cada coluna é usada uma única vez) */
-const CAMPOS: [keyof Pendencia, RegExp][] = [
-  ["empresa", /^emp(resa)?\.?$/],
-  ["pedido", /^ped(ido)?\.?$/],
-  ["motivo", /^mot(ivo)?\.?$/],
-  ["pagamento", /cond\.?\s*pgto|pagamento|condicao/],
-  ["codigo", /^(cod(igo)?\.?(\s*cliente)?|cliente)$/],
-  ["cliente", /nome\s*cliente|razao|^nome$/],
-  ["vendedor", /^vend(edor)?\.?$/],
-  ["emissao", /^data$|^dt$|emissao/],
-  ["valor", /^valor$|^vlr$/],
-];
+const dataCurta = (iso: string) =>
+  new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 
-/** Posições padrão (usadas só se o cabeçalho não for encontrado) */
-const FALLBACK: Record<keyof Pendencia, number> = {
-  empresa: 0,
-  pedido: 1,
-  motivo: 2,
-  pagamento: 3,
-  codigo: 4,
-  cliente: 5,
-  valor: 7,
-  vendedor: 8,
-  emissao: 9,
-};
-
-const RE_DATA = /(\d{1,2}\/\d{1,2}\/(?:\d{4}|\d{2}))/;
-
-export function parseData(s: string): Date | null {
-  const m = s.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
-  if (!m) return null;
-  const ano = m[3]!.length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
-  return new Date(ano, Number(m[2]!) - 1, Number(m[1]!));
+export function FiltrosLista({
+  todos,
+  vendedores,
+  filtros,
+  onChange,
+}: {
+  todos: Pedido[];
+  vendedores: Vendedor[];
+  filtros: Filtros;
+  onChange: (f: Filtros) => void;
+}) {
+  const set = (k: keyof Filtros) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+    onChange({ ...filtros, [k]: e.target.value });
+  const ufs = distintos(todos, (p) => p.estado?.toUpperCase());
+  const tipos = distintos(todos, (p) => p.tipo);
+  const empresas = distintos(todos, (p) => p.empresa);
+  const ativos = Object.values(filtros).some(Boolean);
+  return (
+    <div className="flex flex-wrap items-end gap-2 border-b bg-card px-4 py-2">
+      <select aria-label="Status" value={filtros.status} onChange={set("status")} className={field}>
+        <option value="">Todos os status</option>
+        {COLUMNS.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.label}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="Prioridade"
+        value={filtros.prioridade}
+        onChange={set("prioridade")}
+        className={field}
+      >
+        <option value="">Todas as prioridades</option>
+        {PRIORIDADES.map((p) => (
+          <option key={p.value} value={p.value}>
+            {p.label}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="Vendedor"
+        value={filtros.vendedor}
+        onChange={set("vendedor")}
+        className={field}
+      >
+        <option value="">Todos os vendedores</option>
+        {vendedores.map((v) => (
+          <option key={v.id} value={v.id}>
+            {v.nome}
+          </option>
+        ))}
+      </select>
+      <select aria-label="UF" value={filtros.uf} onChange={set("uf")} className={field}>
+        <option value="">Todas as UFs</option>
+        {ufs.map((u) => (
+          <option key={u}>{u}</option>
+        ))}
+      </select>
+      <select aria-label="Operação" value={filtros.tipo} onChange={set("tipo")} className={field}>
+        <option value="">Todas as operações</option>
+        {tipos.map((t) => (
+          <option key={t}>{t}</option>
+        ))}
+      </select>
+      <select
+        aria-label="Empresa"
+        value={filtros.empresa}
+        onChange={set("empresa")}
+        className={field}
+      >
+        <option value="">Todas as empresas</option>
+        {empresas.map((t) => (
+          <option key={t} value={t}>
+            Emp. {t}
+          </option>
+        ))}
+      </select>
+      <label className="flex items-center gap-1 text-xs text-muted-foreground">
+        Entrada de
+        <input type="date" value={filtros.de} onChange={set("de")} className={field} />
+      </label>
+      <label className="flex items-center gap-1 text-xs text-muted-foreground">
+        até
+        <input type="date" value={filtros.ate} onChange={set("ate")} className={field} />
+      </label>
+      {ativos && (
+        <button
+          onClick={() => onChange(FILTROS_VAZIOS)}
+          className="flex h-8 items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          <FilterX className="h-3.5 w-3.5" /> Limpar filtros
+        </button>
+      )}
+    </div>
+  );
 }
 
-/** Localiza a linha de cabeçalho real (Emp + Pedido) nas primeiras linhas coladas. */
-function acharCabecalho(linhas: string[], sep: string): number {
-  const limite = Math.min(linhas.length, 6);
-  for (let i = 0; i < limite; i++) {
-    const cels = linhas[i]!.split(sep).map(norm);
-    const temPedido = cels.some((c) => /^ped(ido)?\.?$/.test(c));
-    const temEmp = cels.some((c) => /^emp(resa)?\.?$/.test(c));
-    if (temPedido && temEmp) return i;
-  }
-  return 0;
-}
-
-/** Lê o texto copiado da tabela do painel com separação por colunas estruturadas. */
-export function parseColado(texto: string): Pendencia[] {
-  const linhas = texto.split(/\r?\n/).filter((l) => l.trim());
-  if (linhas.length < 2) return [];
-
-  const sep = texto.includes("\t") ? "\t" : ";";
-  const iCab = acharCabecalho(linhas, sep);
-  const cab = linhas[iCab]!.split(sep).map(norm);
-
-  const idx: Partial<Record<keyof Pendencia, number>> = {};
-  const usados = new Set<number>();
-
-  const atribuir = (campo: keyof Pendencia, re: RegExp) => {
-    const i = cab.findIndex((h, pos) => !usados.has(pos) && re.test(h));
-    if (i >= 0) {
-      idx[campo] = i;
-      usados.add(i);
-    }
-  };
-
-  for (const [campo, re] of CAMPOS) atribuir(campo, re);
-
-  // Razão social: se não achou "nome cliente", tenta qualquer "cliente" ainda não usado
-  if (idx.cliente === undefined) atribuir("cliente", /cliente/);
-
-  // Fallbacks de segurança (somente para campos não encontrados e posições livres)
-  (Object.keys(FALLBACK) as (keyof Pendencia)[]).forEach((campo) => {
-    if (idx[campo] === undefined && !usados.has(FALLBACK[campo])) {
-      idx[campo] = FALLBACK[campo];
-      usados.add(FALLBACK[campo]);
-    }
-  });
-
-  const marca = cab.indexOf("marca");
-
-  return linhas
-    .slice(iCab + 1)
-    .map((l) => {
-      const c = l.split(sep);
-      const g = (k: keyof Pendencia) => (idx[k] !== undefined ? (c[idx[k]!] ?? "").trim() : "");
-
-      // Isola a data (aceita DD/MM/AA e DD/MM/AAAA, mesmo com horário junto)
-      const matchData = g("emissao").match(RE_DATA);
-      let emissao = matchData ? parseData(matchData[1]!) : null;
-
-      // Segurança: se a coluna de data falhou, procura a data nas células da linha (de trás para frente)
-      if (!emissao) {
-        for (let i = c.length - 1; i >= 0; i--) {
-          const m = (c[i] ?? "").match(RE_DATA);
-          if (m) {
-            emissao = parseData(m[1]!);
-            break;
-          }
-        }
-      }
-
-      return {
-        empresa: g("empresa"),
-        codigo: g("codigo"),
-        cliente: g("cliente"),
-        pedido: g("pedido"),
-        emissao,
-        motivo: g("motivo") || "0",
-        pagamento: [g("pagamento"), marca >= 0 ? (c[marca] ?? "").trim() : ""].filter(Boolean).join(" "),
-        vendedor: g("vendedor"),
-        valor: g("valor"),
-      };
-    })
-    // Remove cabeçalhos repetidos/linhas inválidas
-    .filter((p) => norm(p.pedido) !== "pedido" && norm(p.empresa) !== "emp" && (p.pedido || p.codigo));
-}
-
-/** Filtro da caixa de busca: pesquisa pela coluna Pedido. */
-export function filtrarPorPedido<T extends { pedido: string }>(lista: T[], busca: string): T[] {
-  const q = busca.trim();
-  if (!q) return lista;
-  return lista.filter((p) => p.pedido.includes(q));
-}
-
-/** Classifica o tipo de pendência identificando o motivo 20 com segurança. */
-export function tipoDe(p: Pendencia): TipoPendencia {
-  const motivoLimpo = p.motivo.replace(/\D/g, "");
-  if (motivoLimpo === "20" || p.motivo === "20") return "motivo20";
-
-  const textoAnalise = norm(`${p.pedido} ${p.pagamento}`);
-
-  if (textoAnalise.includes("blu")) return "blu";
-  if (textoAnalise.includes("cielo") || textoAnalise.includes("tef")) return "cielo";
-
-  if (
-    textoAnalise.includes("ordem de p") || 
-    textoAnalise.includes("ordem de pagamento") || 
-    textoAnalise.includes("sem debito") || 
-    textoAnalise.includes("sem débito")
-  ) {
-    return "outros";
-  }
-  
-  if (/\d/.test(textoAnalise)) {
-    return "prazo";
-  }
-
-  return "outros";
-}
-
-/** Calcula dias em aberto considerando a diferença entre a data atual e a data de emissão */
-export function diasEmAberto(emissao: Date | null, hoje = new Date()): number | null {
-  if (!emissao) return null;
-  const h = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
-  const e = new Date(emissao.getFullYear(), emissao.getMonth(), emissao.getDate());
-  return Math.max(0, Math.round((h.getTime() - e.getTime()) / 86_400_000));
-}
-
-export const DIAS_CANCELAMENTO = 10;
-
-export const fmtData = (d: Date) =>
-  d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" });
-
-export function dataCancelamento(emissao: Date | null): string {
-  if (!emissao) return "-";
-  const d = new Date(emissao);
-  d.setDate(d.getDate() + DIAS_CANCELAMENTO);
-  return fmtData(d);
-}
-
-export function montarEmail(p: Pendencia, nomeVendedor: string, hoje = new Date()) {
-  const h = hoje.getHours();
-  const saud = h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
-  const primeiro = nomeVendedor.split(" ")[0] ?? "";
-  const linhaCli = `Código: ${p.codigo} - Cliente: ${p.cliente}`;
-  const assunto = `COD: ${p.codigo} - CLIENTE: ${p.cliente}`;
-  const tipo = tipoDe(p);
-  const textos: Record<TipoPendencia, string[]> = {
-    blu: [
-      "O pedido abaixo está pendente por falta de aprovação na BLU. Pedimos a gentileza de orientar o cliente a aprovar o pedido antes da data limite para evitar o cancelamento.",
-      "", linhaCli, `PEDIDO: ${p.pedido}`, `Data de cancelamento: ${dataCancelamento(p.emissao)}`, "",
-      "Observação: Os pedidos são liberados automaticamente após a aprovação do cliente no portal BLU, agendamentos de pagamento (aprovar o pedido sem saldo) não libera o pedido, nem evita o cancelamento. Caso o pedido seja cancelado, não será possível reenviá-lo, sendo necessário refazê-lo.",
-    ],
-    cielo: [
-      "O pedido abaixo está pendente por falta de crédito na Cielo. Pedimos a gentileza de orientar o cliente a inserir crédito na maquineta antes da data limite para evitar o cancelamento.",
-      "", linhaCli, `PEDIDO: ${p.pedido}`, `Data de cancelamento: ${dataCancelamento(p.emissao)}`, "",
-      "Observação: Lembrando que os pedidos são liberados de forma automática mediante ao saldo disponível (valores já processados pela Cielo e repassados à Castor). Caso o pedido seja cancelado é necessário refazê-lo",
-    ],
-    motivo20: [
-      "O Cliente relacionado abaixo está com título(s) em atraso no financeiro, caso ele não quite a(s) pendência(s) antes da data limite de cancelamento o pedido será cancelado. Caso tenha o(s) comprovante(s) por favor nos enviar para evitarmos o cancelamento do pedido.",
-      "", linhaCli, `PEDIDO: ${p.pedido}`, `Data de cancelamento: ${dataCancelamento(p.emissao)}`, "",
-      "Observação: Caso o pedido seja cancelado é necessário refazê-lo",
-    ],
-    prazo: [
-      "Segue o pedido abaixo, que está em análise e dentro do prazo.",
-      "", linhaCli, `PEDIDO: ${p.pedido}`,
-    ],
-    outros: [
-      "Segue o pedido abaixo para acompanhamento.",
-      "", linhaCli, `PEDIDO: ${p.pedido}`,
-    ],
-  };
-  const corpo = [`${saud}${primeiro ? `, ${primeiro}` : ""}`, "", ...textos[tipo] || textos.prazo, "", "Atenciosamente."].join("\n");
-  return { assunto, corpo };
-}
-
-export const BOOKMARKLET = "javascript:" + encodeURIComponent(`(function(){var t=[].slice.call(document.querySelectorAll('table')).sort(function(a,b){return b.rows.length-a.rows.length})[0];if(!t||t.rows.length<2){alert('A tabela ainda não carregou.');return}var L=[].map.call(t.rows,function(r){return [].map.call(r.cells,function(c){return c.innerText.replace(/\\s+/g,' ').trim()}).join('\\t')}).filter(function(l){return l.replace(/\\t/g,'').trim()});var x=L.join('\\n');var a=document.createElement('textarea');a.value=x;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove();alert((L.length-1)+' pedidos copiados!')})()`);
-
-/** Componentes exportados para atender às importações do sistema */
-export function FiltrosLista() {
-  return null;
-}
-
-export function PedidosTabela() {
-  return null;
+export function PedidosTabela({
+  pedidos,
+  loading,
+  ordem,
+  onOrdem,
+  onOpen,
+}: {
+  pedidos: Pedido[];
+  loading: boolean;
+  ordem: Ordem;
+  onOrdem: (o: Ordem) => void;
+  onOpen: (id: string) => void;
+}) {
+  const total = pedidos.reduce((s, p) => s + (Number(p.valor) || 0), 0);
+  return (
+    <div className="min-h-0 flex-1 overflow-auto">
+      <table className="w-full min-w-[1200px] border-separate border-spacing-0 text-sm">
+        <thead className="sticky top-0 z-10 bg-muted text-left text-xs">
+          <tr>
+            {CABECALHO.map((c) => {
+              const ativa = ordem.chave === c.chave;
+              const Icone = !ativa ? ArrowUpDown : ordem.asc ? ArrowUp : ArrowDown;
+              return (
+                <th
+                  key={c.chave}
+                  aria-sort={ativa ? (ordem.asc ? "ascending" : "descending") : "none"}
+                  className={cn("whitespace-nowrap border-b px-2 py-2 font-semibold", c.className)}
+                >
+                  <button
+                    onClick={() => onOrdem({ chave: c.chave, asc: ativa ? !ordem.asc : true })}
+                    className={cn(
+                      "inline-flex items-center gap-1 hover:text-foreground",
+                      ativa ? "text-foreground" : "text-muted-foreground",
+                    )}
+                  >
+                    {c.titulo}
+                    <Icone className={cn("h-3 w-3", !ativa && "opacity-40")} />
+                  </button>
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {loading && (
+            <tr>
+              <td
+                colSpan={CABECALHO.length}
+                className="px-3 py-8 text-center text-muted-foreground"
+              >
+                Carregando pedidos…
+              </td>
+            </tr>
+          )}
+          {!loading && pedidos.length === 0 && (
+            <tr>
+              <td
+                colSpan={CABECALHO.length}
+                className="px-3 py-8 text-center text-muted-foreground"
+              >
+                Nenhum pedido com esses filtros.
+              </td>
+            </tr>
+          )}
+          {pedidos.map((p) => {
+            const col = COLUMNS.find((c) => c.id === p.status_pipeline);
+            const resp = RESPONSAVEIS.find((r) => r.value === p.responsavel);
+            const { validados, total: tot } = progressoChecklist(p);
+            return (
+              <tr
+                key={p.id}
+                onClick={() => onOpen(p.id)}
+                className={cn(
+                  "cursor-pointer hover:bg-accent [&>td]:border-b [&>td]:px-2 [&>td]:py-1.5",
+                  p.prioridade === "urgente" && "bg-danger-soft",
+                  p.prioridade === "moderado" && "bg-warning-soft",
+                )}
+              >
+                <td className="whitespace-nowrap font-semibold">#{p.numero_pedido}</td>
+                <td>{p.empresa}</td>
+                <td className="max-w-[260px]">
+                  <div className="truncate" title={p.razao_social ?? ""}>
+                    {p.razao_social || <span className="text-muted-foreground">—</span>}
+                  </div>
+                  {p.cnpj && (
+                    <div className="font-mono text-[11px] text-muted-foreground">{p.cnpj}</div>
+                  )}
+                </td>
+                <td>{p.codigo_cliente}</td>
+                <td className="whitespace-nowrap">
+                  {p.cidade}/{p.estado}
+                </td>
+                <td className="whitespace-nowrap text-right tabular-nums">{brl(p.valor)}</td>
+                <td>{p.tipo}</td>
+                <td className="whitespace-nowrap">{p.vendedor?.nome}</td>
+                <td className="whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className={cn("h-2.5 w-2.5 rounded-full", resp?.color)} />
+                    {resp?.label ?? p.responsavel}
+                  </span>
+                </td>
+                <td className="whitespace-nowrap">
+                  {p.prioridade === "normal" ? (
+                    <span className="text-muted-foreground">Normal</span>
+                  ) : (
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase",
+                        p.prioridade === "urgente"
+                          ? "bg-destructive text-destructive-foreground"
+                          : "bg-warning text-primary-foreground",
+                      )}
+                    >
+                      <AlertTriangle className="h-3 w-3" />
+                      {nomePrioridade(p.prioridade)}
+                    </span>
+                  )}
+                </td>
+                <td className="whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className={cn("h-2.5 w-2.5 rounded-sm", col?.color)} />
+                    {col?.label ?? p.status_pipeline}
+                  </span>
+                </td>
+                <td className="whitespace-nowrap tabular-nums">
+                  {tot ? (
+                    <span className={validados === tot ? "font-medium text-success-ink" : ""}>
+                      {validados}/{tot}
+                    </span>
+                  ) : (
+                    "—"
+                  )}
+                </td>
+                <td className="whitespace-nowrap text-xs">{dataCurta(p.created_at)}</td>
+                <td className="whitespace-nowrap text-xs">{dataCurta(p.updated_at)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+        {pedidos.length > 0 && (
+          <tfoot className="sticky bottom-0 bg-muted text-xs font-semibold">
+            <tr className="[&>td]:border-t [&>td]:px-2 [&>td]:py-2">
+              <td colSpan={5}>{pedidos.length === 1 ? "1 pedido" : `${pedidos.length} pedidos`}</td>
+              <td className="whitespace-nowrap text-right tabular-nums">{brl(total)}</td>
+              <td colSpan={CABECALHO.length - 6} />
+            </tr>
+          </tfoot>
+        )}
+      </table>
+    </div>
+  );
 }

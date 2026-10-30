@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { BarChart3, Building2, KanbanSquare, Mail } from "lucide-react";
+import { BarChart3, Building2, ClipboardList, KanbanSquare, Mail } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
 
 export const Route = createFileRoute("/_authenticated/inicio")({
@@ -29,13 +29,19 @@ const CARTOES = [
     to: "/cnpjs",
     icon: Building2,
     titulo: "CNPJs",
-    texto: "Consulte até 20 empresas e compare endereços, telefones, e-mails e sócios.",
+    texto: "Informe vários CNPJs e veja as ligações entre as empresas: sócios, matriz e filial, endereço e contatos.",
   },
   {
     to: "/informacoes-comerciais",
     icon: Mail,
     titulo: "Solicitar informações comerciais",
     texto: "Busque o cliente pelo CNPJ e abra um e-mail pronto. Você escolhe os destinatários.",
+  },
+  {
+    to: "/pendencias",
+    icon: ClipboardList,
+    titulo: "Pedidos em aberto",
+    texto: "Cole a tabela do painel e cobre os vendedores por e-mail: BLU, CIELO, títulos em atraso e no prazo.",
   },
 ] as const;
 

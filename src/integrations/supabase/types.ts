@@ -226,18 +226,21 @@ export type Database = {
           email: string
           id: string
           nome: string
+          nome_completo: string | null
         }
         Insert: {
           created_at?: string | null
           email: string
           id?: string
           nome: string
+          nome_completo?: string | null
         }
         Update: {
           created_at?: string | null
           email?: string
           id?: string
           nome?: string
+          nome_completo?: string | null
         }
         Relationships: []
       }
