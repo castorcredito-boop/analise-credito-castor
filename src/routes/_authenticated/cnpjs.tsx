@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { Download, Image as ImageIcon, Network, Printer, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -7,13 +7,19 @@ import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { dataBR } from "@/lib/dashboard";
 import {
+  buscarEmail,
   empresaNova,
+  encontrarCoincidencias,
   formatarCnpj,
   formatarEntradaCnpjs,
   limparCnpj,
+  NOME_CAMPO,
+  normalizarTexto,
+  sobrenome,
+  type CampoComparado,
   type Empresa,
 } from "@/lib/cnpj";
-import { MAX_CNPJS, type Forca, type ResultadoLigacoes } from "@/lib/ligacoes";
+import { compararEmpresas, MAX_CNPJS, type Forca, type ResultadoLigacoes } from "@/lib/ligacoes";
 
 export const Route = createFileRoute("/_authenticated/cnpjs")({
   head: () => ({
@@ -52,30 +58,78 @@ const COR_FORCA: Record<Forca, string> = {
 const NOME_FORCA: Record<Forca, string> = { forte: "forte", media: "média", fraca: "fraca" };
 const data = (v: string | null) => (v ? dataBR(v.slice(0, 10)) : "");
 
-/** Colunas do quadro "Dados das empresas" (e do CSV), na ordem pedida. */
-const COLUNAS: { titulo: string; valor: (e: Empresa) => string; classe?: string }[] = [
-  { titulo: "CNPJ", valor: (e) => formatarCnpj(e.cnpj), classe: "whitespace-nowrap font-mono" },
-  { titulo: "Razão Social", valor: (e) => e.razao_social, classe: "min-w-40" },
-  { titulo: "Nome Fantasia", valor: (e) => e.nome_fantasia },
-  { titulo: "Situação", valor: (e) => e.situacao },
-  { titulo: "Fundação", valor: (e) => data(e.fundacao), classe: "whitespace-nowrap" },
+/** Colunas do quadro "Dados das empresas" (e do CSV), na ordem pedida.
+ * `largura` em % da tabela (a tabela não passa da tela); `campos` diz quais coincidências pintam a célula. */
+type Coluna = {
+  titulo: string;
+  valor: (e: Empresa) => string;
+  largura: number;
+  classe?: string;
+  campos?: CampoComparado[];
+};
+const COLUNAS: Coluna[] = [
+  {
+    titulo: "CNPJ",
+    valor: (e) => formatarCnpj(e.cnpj),
+    largura: 9,
+    classe: "font-mono text-[10px]",
+  },
+  { titulo: "Razão Social", valor: (e) => e.razao_social, largura: 9, campos: ["nome"] },
+  { titulo: "Nome Fantasia", valor: (e) => e.nome_fantasia, largura: 7, campos: ["nome"] },
+  { titulo: "Situação", valor: (e) => e.situacao, largura: 5 },
+  { titulo: "Fundação", valor: (e) => data(e.fundacao), largura: 6, classe: "whitespace-nowrap" },
   {
     titulo: "Endereço",
     valor: (e) => [e.logradouro, e.complemento].filter(Boolean).join(" - "),
-    classe: "min-w-36",
+    largura: 8.5,
+    campos: ["endereco", "rua"],
   },
-  { titulo: "Nº", valor: (e) => e.numero },
-  { titulo: "Bairro", valor: (e) => e.bairro },
-  { titulo: "Cidade", valor: (e) => e.cidade },
-  { titulo: "UF", valor: (e) => e.uf },
+  { titulo: "Nº", valor: (e) => e.numero, largura: 3.5, campos: ["endereco"] },
+  { titulo: "Bairro", valor: (e) => e.bairro, largura: 5 },
+  { titulo: "Cidade", valor: (e) => e.cidade, largura: 7, campos: ["endereco", "rua"] },
+  { titulo: "UF", valor: (e) => e.uf, largura: 3 },
   {
     titulo: "Fone",
     valor: (e) => e.telefone.replace(/ \/ /g, "\n"),
+    largura: 7.5,
     classe: "whitespace-pre-line",
+    campos: ["telefone"],
   },
-  { titulo: "E-mail", valor: (e) => e.email, classe: "break-all" },
-  { titulo: "CNAE", valor: (e) => e.cnae_principal, classe: "min-w-40" },
+  { titulo: "E-mail", valor: (e) => e.email, largura: 8.5, classe: "break-all", campos: ["email"] },
+  { titulo: "CNAE", valor: (e) => e.cnae_principal, largura: 6.5 },
 ];
+const LARGURA_QUADRO = 100 - COLUNAS.reduce((t, c) => t + c.largura, 0);
+
+/** Uma cor por coincidência: células da mesma cor se repetem entre empresas. */
+const CORES = [
+  "bg-yellow-100",
+  "bg-sky-100",
+  "bg-pink-100",
+  "bg-lime-100",
+  "bg-orange-100",
+  "bg-violet-100",
+  "bg-teal-100",
+  "bg-rose-100",
+];
+
+/** Chaves das células pintadas: `${cnpj}:${campo}`, `${cnpj}:socio:${nome}` e `${cnpj}:familia:${sobrenome}`. */
+function mapaDeCores(empresas: Empresa[]) {
+  const coincidencias = encontrarCoincidencias(empresas);
+  const cores = new Map<string, string>();
+  coincidencias.forEach((c, i) => {
+    const cor = CORES[i % CORES.length]!;
+    for (const cnpj of c.cnpjs) {
+      const k =
+        c.campo === "socio"
+          ? `${cnpj}:socio:${normalizarTexto(c.valor)}`
+          : c.campo === "familia"
+            ? `${cnpj}:familia:${c.chave}`
+            : `${cnpj}:${c.campo}`;
+      if (!cores.has(k)) cores.set(k, cor);
+    }
+  });
+  return { coincidencias, cores };
+}
 
 /** Converte o SVG da Mermaid em PNG com 3x a resolução (boa para zoom e impressão). */
 async function svgParaPng(svg: string): Promise<Blob> {
@@ -125,6 +179,7 @@ function CnpjsPage() {
   const [rodando, setRodando] = useState(false);
   const [gerando, setGerando] = useState(false);
   const [res, setRes] = useState<ResultadoLigacoes | null>(null);
+  const [buscandoEmail, setBuscandoEmail] = useState(false);
 
   const cnpjs = [...new Set(entrada.split(/\n/).map(limparCnpj).filter(Boolean))];
 
@@ -152,10 +207,37 @@ function CnpjsPage() {
       const json = await r.json().catch(() => null);
       if (!r.ok) throw new Error(json?.erro ?? "Não foi possível consultar agora");
       setRes(json as ResultadoLigacoes);
+      void completarEmails(json as ResultadoLigacoes);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Não foi possível consultar agora");
     } finally {
       setRodando(false);
+    }
+  }
+
+  /** O servidor às vezes não traz o e-mail: procura direto do navegador e refaz as ligações. */
+  async function completarEmails(r: ResultadoLigacoes) {
+    const faltam = r.empresas.filter((e) => !e.email);
+    if (!faltam.length) return;
+    setBuscandoEmail(true);
+    try {
+      const achados = new Map<string, string>();
+      let proximo = 0;
+      const trabalhar = async () => {
+        while (proximo < faltam.length) {
+          const e = faltam[proximo++]!;
+          const email = await buscarEmail(e.cnpj).catch(() => "");
+          if (email) achados.set(e.cnpj, email);
+        }
+      };
+      await Promise.all([trabalhar(), trabalhar(), trabalhar()]);
+      if (!achados.size) return;
+      const empresas = r.empresas.map((e) =>
+        achados.has(e.cnpj) ? { ...e, email: achados.get(e.cnpj)! } : e,
+      );
+      setRes((atual) => (atual === r ? { ...r, ...compararEmpresas(empresas), empresas } : atual));
+    } finally {
+      setBuscandoEmail(false);
     }
   }
 
@@ -205,16 +287,31 @@ function CnpjsPage() {
     URL.revokeObjectURL(url);
   }
 
+  const { coincidencias, cores } = useMemo(() => mapaDeCores(res?.empresas ?? []), [res]);
+  const corDe = (e: Empresa, campos?: CampoComparado[]) =>
+    campos?.map((c) => cores.get(`${e.cnpj}:${c}`)).find(Boolean);
+  const corDoSocio = (e: Empresa, nome: string) =>
+    cores.get(`${e.cnpj}:socio:${normalizarTexto(nome)}`) ??
+    cores.get(`${e.cnpj}:familia:${sobrenome(nome)}`);
+
   const comItens = res?.topicos.filter((t) => t.itens.length) ?? [];
   const semItens = res?.topicos.filter((t) => !t.itens.length) ?? [];
 
   return (
     <div className="flex h-full min-h-0 flex-col print:h-auto">
+      {/* Na impressão, nada pode ter altura fixa nem rolagem (senão a página sai cortada). */}
       <style>{`@media print {
-        @page { size: A4 landscape; margin: 8mm; }
+        @page { size: A4 landscape; margin: 7mm; }
         nav, header { display: none !important; }
-        html, body { height: auto !important; overflow: visible !important; }
+        html, body, #root, body * {
+          height: auto !important; max-height: none !important; min-height: 0 !important;
+          overflow: visible !important;
+        }
+        body * { position: static !important; }
         * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .tabela-empresas, .tabela-empresas * { font-size: 7.5px !important; }
+        .tabela-empresas tr { break-inside: avoid; }
+        .tabela-empresas thead { display: table-header-group; }
       }`}</style>
       <PageHeader titulo="CNPJs">
         <button
@@ -305,13 +402,35 @@ function CnpjsPage() {
           )}
 
           {res && res.empresas.length > 0 && (
-            <div className="shrink-0 rounded-xl border bg-card print:break-inside-avoid">
-              <div className="border-b px-3 py-1.5 text-xs font-semibold">Dados das empresas</div>
-              <table className="w-full text-[11px]">
-                <thead className="bg-muted/50 text-left">
+            <div className="shrink-0 rounded-xl border bg-card">
+              <div className="flex flex-wrap items-center gap-1 border-b px-3 py-1.5 text-xs">
+                <span className="mr-1 font-semibold">Dados das empresas</span>
+                {buscandoEmail && (
+                  <span className="text-muted-foreground">· buscando e-mails…</span>
+                )}
+                {coincidencias.slice(0, CORES.length).map((c, i) => (
+                  <span
+                    key={`${c.campo}-${c.valor}`}
+                    className={cn("rounded px-1.5 py-0.5 text-[10px]", CORES[i % CORES.length])}
+                  >
+                    {NOME_CAMPO[c.campo]}
+                  </span>
+                ))}
+              </div>
+              <table className="tabela-empresas w-full table-fixed text-[11px]">
+                <colgroup>
+                  {COLUNAS.map((c) => (
+                    <col key={c.titulo} style={{ width: `${c.largura}%` }} />
+                  ))}
+                  <col style={{ width: `${LARGURA_QUADRO}%` }} />
+                </colgroup>
+                <thead className="text-left">
                   <tr>
                     {[...COLUNAS.map((c) => c.titulo), "Quadro Social"].map((h) => (
-                      <th key={h} className="px-1.5 py-1 font-semibold">
+                      <th
+                        key={h}
+                        className="sticky top-0 z-10 border-b bg-muted px-1 py-1 font-semibold shadow-[0_1px_0_hsl(var(--border))]"
+                      >
                         {h}
                       </th>
                     ))}
@@ -323,9 +442,11 @@ function CnpjsPage() {
                       {COLUNAS.map((c) => (
                         <td
                           key={c.titulo}
+                          title={c.titulo === "CNPJ" ? `Fonte: ${e.fonte}` : undefined}
                           className={cn(
-                            "px-1.5 py-1",
+                            "break-words px-1 py-1",
                             c.classe,
+                            corDe(e, c.campos),
                             c.titulo === "Situação" &&
                               e.situacao.toUpperCase() !== "ATIVA" &&
                               "font-semibold text-destructive",
@@ -334,13 +455,24 @@ function CnpjsPage() {
                               "font-semibold text-orange-600",
                           )}
                         >
-                          {c.valor(e) || <span className="text-muted-foreground">—</span>}
+                          {/* CNPJ quebra depois da barra, se não couber na coluna */}
+                          {(c.titulo === "CNPJ"
+                            ? c.valor(e).replace("/", "/\u200b")
+                            : c.valor(e)) ||
+                            (c.titulo === "E-mail" && buscandoEmail ? (
+                              <span className="text-muted-foreground">buscando…</span>
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
+                            ))}
                         </td>
                       ))}
-                      <td className="min-w-48 px-1.5 py-1">
+                      <td className="break-words px-1 py-1">
                         {e.socios.length === 0 && <span className="text-muted-foreground">—</span>}
                         {e.socios.map((s) => (
-                          <div key={`${s.nome}-${s.documento ?? ""}`}>
+                          <div
+                            key={`${s.nome}-${s.documento ?? ""}`}
+                            className={cn("rounded px-0.5", corDoSocio(e, s.nome))}
+                          >
                             {s.nome}{" "}
                             <span className="text-muted-foreground">({s.qualificacao})</span>
                           </div>
