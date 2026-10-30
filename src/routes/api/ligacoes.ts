@@ -5,8 +5,11 @@ import { MAX_CNPJS, analisarCnpjs } from "@/lib/ligacoes";
 /** Só quem está logado no painel pode consultar (token do Supabase no cabeçalho Authorization). */
 async function logado(request: Request) {
   const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-  const url = process.env["SUPABASE_URL"];
-  const chave = process.env["SUPABASE_PUBLISHABLE_KEY"];
+  // Mesmo endereço e chave pública que o navegador usa (gravados no build); as variáveis
+  // SUPABASE_* do servidor nem sempre existem no Worker da Cloudflare.
+  const url = import.meta.env["VITE_SUPABASE_URL"] || process.env["SUPABASE_URL"];
+  const chave =
+    import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] || process.env["SUPABASE_PUBLISHABLE_KEY"];
   if (!token || !url || !chave) return false;
   const { data } = await createClient(url, chave, {
     auth: { persistSession: false, autoRefreshToken: false },
