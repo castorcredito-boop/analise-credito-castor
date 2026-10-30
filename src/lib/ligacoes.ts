@@ -69,12 +69,15 @@ async function baixar(url: string): Promise<unknown | null> {
 }
 
 /**
- * BrasilAPI (gratuita, sem chave) e, se falhar, CNPJá aberta (gratuita, sem chave, 5 por minuto).
- * A BrasilAPI costuma vir sem e-mail: nesse caso busca o e-mail (e o telefone, se faltar) na CNPJá.
- * No máximo 2 consultas por CNPJ (limite de 50 subrequisições do Worker).
+ * BrasilAPI (gratuita, sem chave), Minha Receita se ela falhar, e CNPJá aberta (gratuita, sem
+ * chave, 5 por minuto). Sem e-mail, busca o e-mail (e o telefone, se faltar) na CNPJá.
+ * Normalmente 2 consultas por CNPJ (limite de 50 subrequisições do Worker); o que faltar a
+ * tela completa pelo navegador.
  */
 export async function consultarEmpresa(cnpj: string): Promise<Empresa | null> {
-  const brasil = await baixar(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`);
+  const brasil =
+    (await baixar(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`)) ??
+    (await baixar(`https://minhareceita.org/${cnpj}`));
   const cnpja =
     brasil && deBrasilApi(brasil).email
       ? null

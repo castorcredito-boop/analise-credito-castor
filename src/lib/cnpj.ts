@@ -42,16 +42,20 @@ export function formatarCnpj(v: string) {
 /** Pontua o CNPJ enquanto digita: 12345678000190 → 12.345.678/0001-90. */
 export function mascaraCnpj(v: string) {
   const d = limparCnpj(v).slice(0, 14);
-  return [d.slice(0, 2), d.slice(2, 5), d.slice(5, 8)].filter(Boolean).join(".") +
+  return (
+    [d.slice(0, 2), d.slice(2, 5), d.slice(5, 8)].filter(Boolean).join(".") +
     (d.length > 8 ? `/${d.slice(8, 12)}` : "") +
-    (d.length > 12 ? `-${d.slice(12)}` : "");
+    (d.length > 12 ? `-${d.slice(12)}` : "")
+  );
 }
 
 /** Um CNPJ por linha, já pontuado. Aceita colar vários separados por vírgula, espaço ou ponto e vírgula. */
 export function formatarEntradaCnpjs(texto: string) {
   const linhas = texto
     .split(/\n/)
-    .flatMap((l) => (/\d{14}|\d[\d./-]{16}\d/.test(l) ? l.split(/[\s,;]+/) : [l.replace(/[,;]/g, "")]));
+    .flatMap((l) =>
+      /\d{14}|\d[\d./-]{16}\d/.test(l) ? l.split(/[\s,;]+/) : [l.replace(/[,;]/g, "")],
+    );
   return linhas.map((l) => (/^[\d./\s-]*$/.test(l) ? mascaraCnpj(l) : l)).join("\n");
 }
 
@@ -209,6 +213,42 @@ export async function buscarCnpj(cnpj: string, ignorarCache = false): Promise<Em
     .from("cnpj_consultas")
     .upsert({ cnpj: d, dados: empresa, consultado_em: new Date().toISOString() });
   return empresa;
+}
+
+/** Uma tentativa só, sem esperar: usada para completar dados já na tela. */
+async function baixarUmaVez(url: string): Promise<unknown | null> {
+  try {
+    const res = await fetch(url);
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Procura o e-mail da empresa direto do navegador, quando a consulta do servidor veio sem:
+ * cache salvo, BrasilAPI, Minha Receita e CNPJá, nessa ordem. Devolve "" se nenhuma tiver.
+ */
+export async function buscarEmail(cnpj: string): Promise<string> {
+  const d = limparCnpj(cnpj);
+  try {
+    const { data } = await db.from("cnpj_consultas").select("dados").eq("cnpj", d).maybeSingle();
+    const salvo = texto((data?.dados as Partial<Empresa> | undefined)?.email);
+    if (salvo) return salvo.toLowerCase();
+  } catch {
+    // sem cache: segue para as APIs
+  }
+  const fontes: [string, (r: unknown) => Empresa][] = [
+    [`https://brasilapi.com.br/api/cnpj/v1/${d}`, deBrasilApi],
+    [`https://minhareceita.org/${d}`, deBrasilApi],
+    [`https://open.cnpja.com/office/${d}`, deCnpja],
+  ];
+  for (const [url, ler] of fontes) {
+    const r = await baixarUmaVez(url);
+    const email = r ? ler(r).email : "";
+    if (email) return email;
+  }
+  return "";
 }
 
 /* ---------- Comparação entre empresas ---------- */
