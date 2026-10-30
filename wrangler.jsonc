@@ -1,0 +1,6 @@
+// Nome do Worker na Cloudflare. Sem ele, o build gera "castorcredito-boop-analise-credito-castor",
+// que não bate com o Worker "analise-credito-castor" e derruba o build de preview dos PRs.
+// O resto da configuração é gerado pelo build em .output/server/wrangler.json.
+{
+  "name": "analise-credito-castor"
+}
