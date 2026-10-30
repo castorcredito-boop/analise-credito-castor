@@ -70,11 +70,16 @@ const solta = emp({
 
 describe("ligações entre empresas", () => {
   const r = compararEmpresas([a, filial, b, c, d, solta]);
-  const itens = (tipo: string) => r.topicos.find((t) => t.tipo === tipo)!.itens;
+  const itens = (tipo: string) =>
+    r.topicos
+      .find((t) => t.tipo === tipo)!
+      .itens.map((i) => [i.texto, ...(i.empresas ?? [])].join("\n"));
 
   it("sócio em comum usa nome + CPF parcial (homônimo fica de fora)", () => {
     expect(itens("socio")).toHaveLength(1);
-    expect(itens("socio")[0]).toContain("CPF ***.123.456-**");
+    expect(itens("socio")[0]).toContain(
+      "JOAO PEDRO MAGALHAES (CPF ***.123.456-**) - consta nas empresas:",
+    );
     expect(itens("socio")[0]).not.toContain("GAMA");
     expect(chaveSocio({ nome: "José", documento: "***123456**" })).toBe("JOSE|123456");
   });
@@ -89,7 +94,9 @@ describe("ligações entre empresas", () => {
   it("parentesco pelo sobrenome, endereço e telefone", () => {
     expect(itens("parentesco").join()).toContain("FONTOURA");
     expect(itens("endereco")[0]).toContain("ALFA");
-    expect(itens("contato")[0]).toContain("telefone 3235321000");
+    const [tel] = r.topicos.find((t) => t.tipo === "contato")!.itens;
+    expect(tel!.texto).toBe("Telefone 3235321000 consta em comum para:");
+    expect(tel!.empresas).toHaveLength(2);
   });
 
   it("lista as empresas sem ligação e monta o Mermaid", () => {

@@ -27,7 +27,13 @@ export interface Topico {
   tipo: TipoLigacao;
   titulo: string;
   forca: Forca;
-  itens: string[];
+  itens: ItemTopico[];
+}
+
+/** Uma ocorrência do tópico. empresas: lista abaixo do texto (uma empresa por linha). */
+export interface ItemTopico {
+  texto: string;
+  empresas?: string[];
 }
 
 export interface ResultadoLigacoes {
@@ -62,12 +68,22 @@ async function baixar(url: string): Promise<unknown | null> {
   }
 }
 
-/** BrasilAPI (gratuita, sem chave) e, se falhar, CNPJá aberta (gratuita, sem chave, 5 por minuto). */
+/**
+ * BrasilAPI (gratuita, sem chave) e, se falhar, CNPJá aberta (gratuita, sem chave, 5 por minuto).
+ * A BrasilAPI costuma vir sem e-mail: nesse caso busca o e-mail (e o telefone, se faltar) na CNPJá.
+ * No máximo 2 consultas por CNPJ (limite de 50 subrequisições do Worker).
+ */
 export async function consultarEmpresa(cnpj: string): Promise<Empresa | null> {
   const brasil = await baixar(`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`);
-  if (brasil) return deBrasilApi(brasil);
-  const cnpja = await baixar(`https://open.cnpja.com/office/${cnpj}`);
-  return cnpja ? deCnpja(cnpja) : null;
+  const cnpja =
+    brasil && deBrasilApi(brasil).email
+      ? null
+      : await baixar(`https://open.cnpja.com/office/${cnpj}`);
+  if (!brasil) return cnpja ? deCnpja(cnpja) : null;
+  const e = deBrasilApi(brasil);
+  if (!cnpja) return e;
+  const extra = deCnpja(cnpja);
+  return { ...e, email: e.email || extra.email, telefone: e.telefone || extra.telefone };
 }
 
 /** Recebe os CNPJs digitados, consulta (3 de cada vez) e devolve as ligações. */
@@ -253,8 +269,9 @@ type Aresta = {
 export function compararEmpresas(
   empresas: Empresa[],
 ): Omit<ResultadoLigacoes, "naoConsultados" | "empresas"> {
-  const itens = new Map<TipoLigacao, string[]>(TOPICOS.map((t) => [t.tipo, []]));
-  const add = (t: TipoLigacao, texto: string) => itens.get(t)!.push(texto);
+  const itens = new Map<TipoLigacao, ItemTopico[]>(TOPICOS.map((t) => [t.tipo, []]));
+  const add = (t: TipoLigacao, texto: string, lista?: string[]) =>
+    itens.get(t)!.push(lista ? { texto, empresas: lista } : { texto });
   const arestas: Aresta[] = [];
   const ligadas = new Set<string>();
   const nome = (e: Empresa) => `${e.razao_social || "Sem razão social"} (${formatarCnpj(e.cnpj)})`;
@@ -298,7 +315,8 @@ export function compararEmpresas(
         : "sem CPF informado";
     add(
       "socio",
-      `${g.nome} (${doc}): ${[...g.vinculos].map(([c, q]) => `${nome(porCnpj.get(c)!)} como ${q}`).join("; ")}`,
+      `${g.nome} (${doc}) - consta nas empresas:`,
+      [...g.vinculos].map(([c, q]) => `${nome(porCnpj.get(c)!)} como ${q}`),
     );
     const id = `S${sociosComuns.length}`;
     sociosComuns.push({ id, nome: g.nome, vinculos: g.vinculos });
@@ -425,10 +443,7 @@ export function compararEmpresas(
       const tels = chavesTelefone(a).filter((t) => chavesTelefone(b).includes(t));
       const mesmoEmail =
         a.email && a.email.toLowerCase() === b.email.toLowerCase() ? a.email.toLowerCase() : "";
-      const contatos = [...new Set(tels)].map((t) => `telefone ${t}`);
-      if (mesmoEmail) contatos.push(`e-mail ${mesmoEmail}`);
-      if (contatos.length) {
-        add("contato", `${nome(a)} e ${nome(b)}: ${contatos.join(", ")}`);
+      if (tels.length || mesmoEmail) {
         ligar({
           tipo: "contato",
           de: a.cnpj,
@@ -439,6 +454,23 @@ export function compararEmpresas(
         });
       }
     }
+
+  // 7. Telefone ou e-mail em comum: um item por telefone/e-mail, com todas as empresas que o usam.
+  const contatos = new Map<string, Set<string>>();
+  for (const e of empresas) {
+    const chaves = [
+      ...chavesTelefone(e).map((t) => `Telefone ${t}`),
+      ...(e.email ? [`E-mail ${e.email.toLowerCase()}`] : []),
+    ];
+    for (const k of new Set(chaves)) contatos.set(k, (contatos.get(k) ?? new Set()).add(e.cnpj));
+  }
+  for (const [k, cnpjs] of contatos)
+    if (cnpjs.size > 1)
+      add(
+        "contato",
+        `${k} consta em comum para:`,
+        [...cnpjs].map((c) => nome(porCnpj.get(c)!)),
+      );
 
   const topicos = TOPICOS.map((t) => ({ ...t, itens: itens.get(t.tipo)! }));
   const semLigacao = empresas
@@ -451,7 +483,7 @@ export function compararEmpresas(
 
 /** Texto seguro dentro de aspas no Mermaid. */
 const rotulo = (s: string) =>
-  s.replace(/"/g, "#quot;").replace(/</g, "#lt;").replace(/>/g, "#gt;").replace(/\s+/g, " ").trim();
+  s.replace(/"/g, "'").replace(/[<>]/g, " ").replace(/\s+/g, " ").trim();
 
 const ESTILOS: Record<Aresta["estilo"], string> = {
   grossa: "stroke-width:3px",
