@@ -2,7 +2,8 @@ export type Status = "triagem" | "aguardando_info" | "alcada_1" | "alcada_2" | "
 export type Responsavel = "Maiara" | "Janne" | "Rafael" | "Gerencia";
 export type Prioridade = "normal" | "moderado" | "urgente";
 
-export interface Vendedor { id: string; nome: string; email: string }
+/** nome = primeiro nome (usado nos e-mails); nome_completo = como aparece no painel de Pedidos em aberto. */
+export interface Vendedor { id: string; nome: string; email: string; nome_completo?: string | null }
 export interface ChecklistItem {
   id: string; pedido_id: string; item: string; obrigatorio: boolean;
   recebido: boolean; recebido_em?: string | null;

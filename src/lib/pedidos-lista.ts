@@ -27,6 +27,19 @@ export function confereBusca(p: Pedido, termo: string) {
   ].some((v) => normalizar(v).includes(t));
 }
 
+/**
+ * Busca do Kanban por nº do pedido, código ou CNPJ. Se o termo é exatamente o número, o código
+ * ou o CNPJ de algum pedido, mostra só esse(s); senão, todos os que contêm o termo.
+ */
+export function buscarPedidos(pedidos: Pedido[], termo: string) {
+  const t = normalizar(termo);
+  if (!t) return pedidos;
+  const exatos = pedidos.filter((p) =>
+    [p.numero_pedido, p.codigo_cliente, p.cnpj].some((v) => normalizar(v) === t),
+  );
+  return exatos.length ? exatos : pedidos.filter((p) => confereBusca(p, termo));
+}
+
 export type Filtros = {
   status: Status | "";
   prioridade: string;

@@ -5,6 +5,7 @@ import {
   COLUNAS_PLANILHA,
   FILTROS_VAZIOS,
   aplicarFiltros,
+  buscarPedidos,
   confereBusca,
   linhaPlanilha,
   ordenar,
@@ -100,5 +101,17 @@ describe("planilha", () => {
     expect(texto).toContain("xl/worksheets/sheet1.xml");
     expect(texto).toContain("Beta &amp; Cia &lt;teste&gt;");
     if (process.env["XLSX_SAIDA"]) writeFileSync(process.env["XLSX_SAIDA"], bytes);
+  });
+
+  it("busca exata pelo nº do pedido mostra só aquele pedido", () => {
+    const lista = [
+      pedido({ id: "a", numero_pedido: "123" }),
+      pedido({ id: "b", numero_pedido: "1234" }),
+      pedido({ id: "c", numero_pedido: "9", cnpj: "55.666.777/0001-00" }),
+    ];
+    expect(buscarPedidos(lista, "123").map((p) => p.id)).toEqual(["a"]);
+    expect(buscarPedidos(lista, "12").map((p) => p.id)).toEqual(["a", "b"]);
+    expect(buscarPedidos(lista, "55666777000100").map((p) => p.id)).toEqual(["c"]);
+    expect(buscarPedidos(lista, "").length).toBe(3);
   });
 });

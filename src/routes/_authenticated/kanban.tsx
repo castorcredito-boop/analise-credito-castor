@@ -16,7 +16,7 @@ import {
   COLUNAS_PLANILHA,
   FILTROS_VAZIOS,
   aplicarFiltros,
-  confereBusca,
+  buscarPedidos,
   linhaPlanilha,
   ordenar,
   type Filtros,
@@ -79,8 +79,9 @@ function KanbanPage() {
     }
   }
 
-  const visiveis = pedidos.filter(
-    (p) => (filtro === "Todos" || p.responsavel === filtro) && confereBusca(p, busca),
+  const visiveis = buscarPedidos(
+    pedidos.filter((p) => filtro === "Todos" || p.responsavel === filtro),
+    busca,
   );
   const lista = ordenar(aplicarFiltros(visiveis, filtros), ordem);
   const mostrados = modo === "lista" ? lista : visiveis;

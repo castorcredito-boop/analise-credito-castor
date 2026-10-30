@@ -5,7 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import type { Vendedor } from "@/types";
 import {
-  diasEmAberto, htmlParaTexto, montarEmail, parseColado, tipoDe,
+  acharVendedor, diasEmAberto, htmlParaTexto, montarEmail, nomeCurto, parseColado, tipoDe,
   type Pendencia, type TipoPendencia,
 } from "@/lib/pendencias";
 
@@ -80,12 +80,6 @@ function PendenciasPage() {
     setLista(r); setTexto(""); setColar(false);
   }
 
-  const acharVendedor = (nome: string) => {
-    const n = nome.toLowerCase().trim();
-    if (!n) return undefined;
-    return vendedores.find((v) => v.nome.toLowerCase() === n)
-      ?? vendedores.find((v) => v.nome.toLowerCase().includes(n) || n.includes(v.nome.toLowerCase().split(" ")[0] ?? ""));
-  };
 
   const contagem = useMemo(() => {
     const c: Record<string, number> = { todos: lista.length };
@@ -104,8 +98,8 @@ function PendenciasPage() {
   }, [lista, aba, buscaPedido]);
 
   function email(p: Pendencia) {
-    const v = acharVendedor(p.vendedor);
-    const { assunto, corpo } = montarEmail(p, v?.nome ?? "");
+    const v = acharVendedor(p.vendedor, vendedores);
+    const { assunto, corpo } = montarEmail(p, nomeCurto(p.vendedor, v));
     window.location.href = `mailto:${v?.email ?? ""}?subject=${encodeURIComponent(assunto)}&body=${encodeURIComponent(corpo)}`;
   }
 
@@ -183,7 +177,7 @@ function PendenciasPage() {
           <tbody>
             {visiveis.map((p, i) => {
               const d = diasEmAberto(p.emissao);
-              const v = acharVendedor(p.vendedor);
+              const v = acharVendedor(p.vendedor, vendedores);
               return (
                 <tr key={`${p.pedido}-${i}`} className="border-b hover:bg-muted/50">
                   <td className="px-2 py-1.5">{i + 1}</td>
@@ -193,7 +187,7 @@ function PendenciasPage() {
                   <td className="px-2 py-1.5">{p.cliente || "-"}</td>
                   <td className="px-2 py-1.5 font-medium">{p.pedido}</td>
                   <td className="px-2 py-1.5 font-medium">{p.pagamento || "-"}</td>
-                  <td className="px-2 py-1.5">{p.vendedor || "-"}{!v && <span className="text-muted-foreground"> (sem e-mail)</span>}</td>
+                  <td className="px-2 py-1.5">{p.vendedor || "-"}{p.vendedor && !v && <span className="text-muted-foreground" title="Cadastre em Vendedores (aba Análise de crédito) com este nome completo"> (sem e-mail)</span>}</td>
                   <td className={cn("px-2 py-1.5 font-semibold", d === null ? "" : d > 7 ? "text-destructive" : d > 3 ? "text-warning" : "text-success")}>{d ?? "-"}</td>
                   <td className="whitespace-nowrap px-2 py-1.5">
                     <button onClick={() => email(p)} className="flex items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-xs hover:bg-accent">

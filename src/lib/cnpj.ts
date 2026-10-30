@@ -24,7 +24,8 @@ export interface Empresa {
   porte: string;
   cnae_principal: string;
   cnaes_secundarios: string[];
-  socios: { nome: string; qualificacao: string }[];
+  /** documento: CPF parcial como a Receita divulga ("***123456**") ou o CNPJ, se o sócio é empresa. */
+  socios: { nome: string; qualificacao: string; documento?: string }[];
   fonte: "BrasilAPI" | "CNPJá";
 }
 
@@ -36,6 +37,22 @@ export function formatarCnpj(v: string) {
   const d = limparCnpj(v);
   if (d.length !== 14) return v;
   return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5");
+}
+
+/** Pontua o CNPJ enquanto digita: 12345678000190 → 12.345.678/0001-90. */
+export function mascaraCnpj(v: string) {
+  const d = limparCnpj(v).slice(0, 14);
+  return [d.slice(0, 2), d.slice(2, 5), d.slice(5, 8)].filter(Boolean).join(".") +
+    (d.length > 8 ? `/${d.slice(8, 12)}` : "") +
+    (d.length > 12 ? `-${d.slice(12)}` : "");
+}
+
+/** Um CNPJ por linha, já pontuado. Aceita colar vários separados por vírgula, espaço ou ponto e vírgula. */
+export function formatarEntradaCnpjs(texto: string) {
+  const linhas = texto
+    .split(/\n/)
+    .flatMap((l) => (/\d{14}|\d[\d./-]{16}\d/.test(l) ? l.split(/[\s,;]+/) : [l.replace(/[,;]/g, "")]));
+  return linhas.map((l) => (/^[\d./\s-]*$/.test(l) ? mascaraCnpj(l) : l)).join("\n");
 }
 
 /** Confere os dois dígitos verificadores do CNPJ. */
@@ -103,6 +120,7 @@ export function deBrasilApi(r: any): Empresa {
     socios: (r.qsa ?? []).map((s: any) => ({
       nome: texto(s.nome_socio),
       qualificacao: texto(s.qualificacao_socio),
+      documento: texto(s.cnpj_cpf_do_socio),
     })),
     fonte: "BrasilAPI",
   };
@@ -137,6 +155,7 @@ export function deCnpja(r: any): Empresa {
     socios: (c.members ?? []).map((m: any) => ({
       nome: texto(m.person?.name),
       qualificacao: texto(m.role?.text),
+      documento: texto(m.person?.taxId),
     })),
     fonte: "CNPJá",
   };
