@@ -36,9 +36,21 @@ export interface ItemTopico {
   empresas?: string[];
 }
 
+/**
+ * Veredito final: "economico" = mesma raiz de CNPJ, sócio em comum ou empresa sócia de outra
+ * (ligação comprovada pela Receita); "ligacoes" = empresas unidas só por indícios
+ * (sobrenome, nome parecido, endereço, telefone ou e-mail).
+ */
+export interface GrupoVeredito {
+  tipo: "economico" | "ligacoes";
+  empresas: string[];
+  motivos: string[];
+}
+
 export interface ResultadoLigacoes {
   mermaid: string;
   topicos: Topico[];
+  veredito: GrupoVeredito[];
   semLigacao: { cnpj: string; razao_social: string }[];
   naoConsultados: { cnpj: string; motivo: string }[];
   empresas: Empresa[];
@@ -479,7 +491,91 @@ export function compararEmpresas(
   const semLigacao = empresas
     .filter((e) => !ligadas.has(e.cnpj))
     .map((e) => ({ cnpj: formatarCnpj(e.cnpj), razao_social: e.razao_social }));
-  return { mermaid: montarMermaid(empresas, sociosComuns, arestas), topicos, semLigacao };
+  return {
+    mermaid: montarMermaid(empresas, sociosComuns, arestas),
+    topicos,
+    veredito: montarVeredito(empresas, sociosComuns, arestas, nome),
+    semLigacao,
+  };
+}
+
+/* ---------- Veredito ---------- */
+
+const MOTIVO_INDICIO: Partial<Record<TipoLigacao, string>> = {
+  parentesco: "sobrenome em comum entre sócios",
+  nomes: "nome ou e-mail parecido",
+  endereco: "endereço em comum",
+  contato: "telefone ou e-mail em comum",
+};
+
+/** Agrupa as empresas ligadas entre si (direta ou indiretamente). */
+function agrupar(cnpjs: string[], pares: [string, string][]) {
+  const pai = new Map(cnpjs.map((c) => [c, c]));
+  const raiz = (c: string): string => (pai.get(c) === c ? c : raiz(pai.get(c)!));
+  for (const [a, b] of pares) pai.set(raiz(a), raiz(b));
+  const grupos = new Map<string, string[]>();
+  for (const c of cnpjs) grupos.set(raiz(c), [...(grupos.get(raiz(c)) ?? []), c]);
+  return [...grupos.values()];
+}
+
+/**
+ * Grupo econômico: empresas unidas por mesma raiz, sócio em comum ou empresa sócia.
+ * Grupo por ligações: empresas unidas só por indícios, ou que juntam grupos econômicos diferentes.
+ */
+export function montarVeredito(
+  empresas: Empresa[],
+  sociosComuns: { nome: string; vinculos: Map<string, string> }[],
+  arestas: Aresta[],
+  nome: (e: Empresa) => string,
+): GrupoVeredito[] {
+  const cnpjs = empresas.map((e) => e.cnpj);
+  const porCnpj = new Map(empresas.map((e) => [e.cnpj, e]));
+  const fortes: [string, string, string][] = [];
+  for (const s of sociosComuns) {
+    const [primeira, ...outras] = [...s.vinculos.keys()];
+    for (const c of outras) fortes.push([primeira!, c, `sócio em comum: ${s.nome}`]);
+  }
+  for (const a of arestas)
+    if (a.tipo === "matriz_filial")
+      fortes.push([a.de, a.para, "mesma raiz de CNPJ (matriz e filial)"]);
+    else if (a.tipo === "empresa_socia")
+      fortes.push([a.de, a.para, "empresa da lista é sócia de outra"]);
+  const fracas = arestas.filter((a) => MOTIVO_INDICIO[a.tipo]);
+
+  const economicos = agrupar(
+    cnpjs,
+    fortes.map(([a, b]) => [a, b]),
+  ).filter((g) => g.length > 1);
+  const grupoDe = new Map(economicos.flatMap((g, i) => g.map((c) => [c, i])));
+  const motivosEntre = (g: string[], lista: [string, string, string][]) => [
+    ...new Set(lista.filter(([a]) => g.includes(a)).map(([, , m]) => m)),
+  ];
+
+  const veredito: GrupoVeredito[] = economicos.map((g) => ({
+    tipo: "economico",
+    empresas: g.map((c) => nome(porCnpj.get(c)!)),
+    motivos: motivosEntre(g, fortes),
+  }));
+
+  // Indícios que ligam empresas de fora de um mesmo grupo econômico.
+  const entreGrupos = fracas.filter((a) => {
+    const ga = grupoDe.get(a.de),
+      gb = grupoDe.get(a.para);
+    return ga === undefined || ga !== gb;
+  });
+  for (const g of agrupar(cnpjs, [
+    ...fortes.map(([a, b]) => [a, b] as [string, string]),
+    ...entreGrupos.map((a) => [a.de, a.para] as [string, string]),
+  ])) {
+    const indicios = entreGrupos.filter((a) => g.includes(a.de));
+    if (!indicios.length) continue;
+    veredito.push({
+      tipo: "ligacoes",
+      empresas: g.map((c) => nome(porCnpj.get(c)!)),
+      motivos: [...new Set(indicios.map((a) => MOTIVO_INDICIO[a.tipo]!))],
+    });
+  }
+  return veredito;
 }
 
 /* ---------- Fluxograma (Mermaid) ---------- */

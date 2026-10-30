@@ -99,6 +99,18 @@ describe("ligações entre empresas", () => {
     expect(tel!.empresas).toHaveLength(2);
   });
 
+  it("veredito separa grupo econômico de grupo por ligações", () => {
+    const [eco, lig, ...resto] = r.veredito;
+    expect(resto).toHaveLength(0);
+    expect(eco!.tipo).toBe("economico");
+    expect(eco!.empresas.join()).toMatch(/ALFA.*ALFA.*BETA/);
+    expect(eco!.motivos).toContain("sócio em comum: JOAO PEDRO MAGALHAES");
+    expect(eco!.motivos).toContain("mesma raiz de CNPJ (matriz e filial)");
+    expect(lig!.tipo).toBe("ligacoes");
+    expect(lig!.empresas.join()).toMatch(/GAMA.*DELTA/);
+    expect(lig!.motivos).toEqual(["sobrenome em comum entre sócios"]);
+  });
+
   it("lista as empresas sem ligação e monta o Mermaid", () => {
     expect(r.semLigacao.map((e) => e.razao_social)).toEqual(["OMEGA LTDA"]);
     expect(r.mermaid).toMatch(/^flowchart LR/);

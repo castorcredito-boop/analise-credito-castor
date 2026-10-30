@@ -19,7 +19,13 @@ import {
   type CampoComparado,
   type Empresa,
 } from "@/lib/cnpj";
-import { compararEmpresas, MAX_CNPJS, type Forca, type ResultadoLigacoes } from "@/lib/ligacoes";
+import {
+  compararEmpresas,
+  MAX_CNPJS,
+  type Forca,
+  type GrupoVeredito,
+  type ResultadoLigacoes,
+} from "@/lib/ligacoes";
 
 export const Route = createFileRoute("/_authenticated/cnpjs")({
   head: () => ({
@@ -549,8 +555,73 @@ function CnpjsPage() {
               </div>
             </div>
           )}
+
+          {res && res.empresas.length > 1 && <Veredito res={res} />}
         </section>
       </main>
+    </div>
+  );
+}
+
+/** Tópico final: o veredito de cada grupo de empresas. */
+function Veredito({ res }: { res: ResultadoLigacoes }) {
+  const economicos = (res.veredito ?? []).filter((g) => g.tipo === "economico");
+  const porLigacoes = (res.veredito ?? []).filter((g) => g.tipo === "ligacoes");
+  // No grupo por ligações, indica quem já está num grupo econômico.
+  const economicoDe = new Map(economicos.flatMap((g, i) => g.empresas.map((e) => [e, i + 1])));
+  const grupo = (g: GrupoVeredito, titulo: string, conclusao: string, cor: string) => (
+    <div key={titulo} className={cn("break-inside-avoid border-l-4 pl-2", cor)}>
+      <div className="font-semibold">{titulo}</div>
+      <ul className="list-disc pl-5">
+        {g.empresas.map((e) => (
+          <li key={e}>
+            {e}
+            {g.tipo === "ligacoes" && economicoDe.has(e) && (
+              <span className="text-muted-foreground"> (Grupo econômico {economicoDe.get(e)})</span>
+            )}
+          </li>
+        ))}
+      </ul>
+      <div className="mt-0.5 text-muted-foreground">Por quê: {g.motivos.join("; ")}.</div>
+      <div className="mt-0.5 font-medium">Veredito: {conclusao}</div>
+    </div>
+  );
+  return (
+    <div className="shrink-0 break-inside-avoid rounded-xl border-2 border-primary/40 bg-card p-3 text-xs">
+      <div className="mb-2 text-sm font-semibold">Veredito final das ligações</div>
+      <div className="grid gap-3 lg:grid-cols-2 print:grid-cols-2">
+        {economicos.map((g, i) =>
+          grupo(
+            g,
+            `Grupo econômico ${i + 1}`,
+            "ligação comprovada pela Receita (mesma raiz de CNPJ ou mesmos sócios). Analisar estas empresas como um único grupo.",
+            "border-l-red-600",
+          ),
+        )}
+        {porLigacoes.map((g, i) =>
+          grupo(
+            g,
+            `Grupo por ligações ${i + 1}`,
+            "há indícios de que atuam juntas, sem raiz de CNPJ ou sócio em comum entre todas. Confirmar antes de tratar como grupo.",
+            "border-l-amber-500",
+          ),
+        )}
+        {res.semLigacao.length > 0 && (
+          <div className="break-inside-avoid border-l-4 border-l-slate-300 pl-2">
+            <div className="font-semibold">Empresas independentes</div>
+            <ul className="list-disc pl-5">
+              {res.semLigacao.map((e) => (
+                <li key={e.cnpj}>
+                  {e.razao_social} ({e.cnpj})
+                </li>
+              ))}
+            </ul>
+            <div className="mt-0.5 font-medium">
+              Veredito: nenhuma ligação com as demais empresas consultadas.
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
