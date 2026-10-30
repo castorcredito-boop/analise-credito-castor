@@ -1,9 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import toast from "react-hot-toast";
-import { Download, Network, Printer, Table2, Trash2 } from "lucide-react";
+import { Download, Image as ImageIcon, Network, Printer, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { dataBR } from "@/lib/dashboard";
@@ -34,9 +33,11 @@ function carregarMermaid() {
   mermaidPromise ??= import(/* @vite-ignore */ MERMAID_CDN).then((m) => {
     m.default.initialize({
       startOnLoad: false,
+      htmlLabels: false,
       securityLevel: "strict",
       theme: "neutral",
-      flowchart: { htmlLabels: true, curve: "basis" },
+      // Rótulos em SVG puro (sem HTML) para a imagem poder ser convertida em PNG.
+      flowchart: { htmlLabels: false, curve: "basis" },
     });
     return m.default;
   });
@@ -50,23 +51,80 @@ const COR_FORCA: Record<Forca, string> = {
 };
 const NOME_FORCA: Record<Forca, string> = { forte: "forte", media: "média", fraca: "fraca" };
 const data = (v: string | null) => (v ? dataBR(v.slice(0, 10)) : "");
-const endereco = (e: Empresa) =>
-  [
-    [e.logradouro, e.numero, e.complemento].filter(Boolean).join(", "),
-    e.bairro,
-    `${e.cidade}/${e.uf}`,
-    e.cep,
-  ]
-    .filter(Boolean)
-    .join(" - ");
+
+/** Colunas do quadro "Dados das empresas" (e do CSV), na ordem pedida. */
+const COLUNAS: { titulo: string; valor: (e: Empresa) => string; classe?: string }[] = [
+  { titulo: "CNPJ", valor: (e) => formatarCnpj(e.cnpj), classe: "whitespace-nowrap font-mono" },
+  { titulo: "Razão Social", valor: (e) => e.razao_social, classe: "min-w-40" },
+  { titulo: "Nome Fantasia", valor: (e) => e.nome_fantasia },
+  { titulo: "Situação", valor: (e) => e.situacao },
+  { titulo: "Fundação", valor: (e) => data(e.fundacao), classe: "whitespace-nowrap" },
+  {
+    titulo: "Endereço",
+    valor: (e) => [e.logradouro, e.complemento].filter(Boolean).join(" - "),
+    classe: "min-w-36",
+  },
+  { titulo: "Nº", valor: (e) => e.numero },
+  { titulo: "Bairro", valor: (e) => e.bairro },
+  { titulo: "Cidade", valor: (e) => e.cidade },
+  { titulo: "UF", valor: (e) => e.uf },
+  {
+    titulo: "Fone",
+    valor: (e) => e.telefone.replace(/ \/ /g, "\n"),
+    classe: "whitespace-pre-line",
+  },
+  { titulo: "E-mail", valor: (e) => e.email, classe: "break-all" },
+  { titulo: "CNAE", valor: (e) => e.cnae_principal, classe: "min-w-40" },
+];
+
+/** Converte o SVG da Mermaid em PNG com 3x a resolução (boa para zoom e impressão). */
+async function svgParaPng(svg: string): Promise<Blob> {
+  const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+  const el = doc.documentElement;
+  const [, , w = 800, h = 600] = (el.getAttribute("viewBox") ?? "").split(/[\s,]+/).map(Number);
+  el.setAttribute("width", String(w));
+  el.setAttribute("height", String(h));
+  el.removeAttribute("style");
+  const texto = new XMLSerializer().serializeToString(el);
+  const img = new Image();
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(texto)}`;
+  await img.decode();
+  const escala = Math.min(3, 16000 / Math.max(w, h));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(w * escala);
+  canvas.height = Math.round(h * escala);
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return new Promise((ok, erro) =>
+    canvas.toBlob((b) => (b ? ok(b) : erro(new Error("png"))), "image/png"),
+  );
+}
+
+/** Página da imagem do fluxograma, aberta numa nova aba: zoom, impressão e download. */
+function paginaImagem(url: string, titulo: string) {
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${titulo}</title>
+<style>
+  body{margin:0;font-family:system-ui,sans-serif;background:#f1f5f9}
+  .barra{position:sticky;top:0;display:flex;gap:8px;align-items:center;padding:8px 12px;background:#fff;border-bottom:1px solid #e2e8f0}
+  .barra a,.barra button{font:inherit;font-size:14px;padding:6px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#0f172a;text-decoration:none;cursor:pointer}
+  .barra span{color:#64748b;font-size:13px}
+  img{display:block;max-width:100%;margin:12px auto;background:#fff;cursor:zoom-in}
+  img.real{max-width:none;cursor:zoom-out}
+  @media print{.barra{display:none}body{background:#fff}img{margin:0;max-width:100%!important;max-height:100vh;object-fit:contain}@page{size:A4 landscape;margin:8mm}}
+</style></head><body>
+<div class="barra"><button onclick="print()">Imprimir</button><a href="${url}" download="fluxograma-cnpjs.png">Baixar PNG</a>
+<span>Clique na imagem para ver no tamanho real (ou use Ctrl + roda do mouse para dar zoom).</span></div>
+<img src="${url}" alt="Fluxograma das ligações" onclick="this.classList.toggle('real')">
+</body></html>`;
+}
 
 function CnpjsPage() {
   const [entrada, setEntrada] = useState("");
   const [rodando, setRodando] = useState(false);
+  const [gerando, setGerando] = useState(false);
   const [res, setRes] = useState<ResultadoLigacoes | null>(null);
-  const [dados, setDados] = useState(false);
-  const [erroDesenho, setErroDesenho] = useState("");
-  const diagrama = useRef<HTMLDivElement>(null);
 
   const cnpjs = [...new Set(entrada.split(/\n/).map(limparCnpj).filter(Boolean))];
 
@@ -101,65 +159,39 @@ function CnpjsPage() {
     }
   }
 
-  // Desenha o fluxograma e faz o SVG ocupar o espaço disponível, sem barra de rolagem.
-  useEffect(() => {
-    const alvo = diagrama.current;
-    if (!alvo) return;
-    alvo.innerHTML = "";
-    setErroDesenho("");
+  /** Gera o fluxograma como imagem PNG em alta resolução e abre numa nova aba. */
+  async function gerarFluxograma() {
     if (!res?.empresas.length) return;
-    let cancelado = false;
-    carregarMermaid()
-      .then((m) => m.render(`ligacoes-${Date.now()}`, res.mermaid))
-      .then(({ svg }: { svg: string }) => {
-        if (cancelado) return;
-        alvo.innerHTML = svg;
-        const el = alvo.querySelector("svg");
-        if (el) {
-          el.removeAttribute("height");
-          el.setAttribute("width", "100%");
-          el.style.maxWidth = "100%";
-          el.style.height = "100%";
-        }
-      })
-      .catch(
-        () =>
-          !cancelado &&
-          setErroDesenho(
-            "Não foi possível desenhar o fluxograma (sem acesso ao CDN da Mermaid?). Os tópicos ao lado continuam valendo.",
-          ),
+    // Abre a aba já no clique (senão o navegador bloqueia como pop-up) e preenche depois.
+    const aba = window.open("", "_blank");
+    if (!aba) {
+      toast.error("O navegador bloqueou a nova aba. Libere pop-ups para este site.");
+      return;
+    }
+    aba.document.write("<p style='font-family:sans-serif;padding:16px'>Gerando o fluxograma…</p>");
+    setGerando(true);
+    try {
+      const m = await carregarMermaid();
+      const { svg } = await m.render(`ligacoes-${Date.now()}`, res.mermaid);
+      const url = URL.createObjectURL(await svgParaPng(svg));
+      aba.document.open();
+      aba.document.write(
+        paginaImagem(url, `Fluxograma - ${new Date().toLocaleDateString("pt-BR")}`),
       );
-    return () => {
-      cancelado = true;
-    };
-  }, [res]);
+      aba.document.close();
+    } catch {
+      aba.close();
+      toast.error("Não foi possível gerar o fluxograma agora. Tente de novo em instantes.");
+    } finally {
+      setGerando(false);
+    }
+  }
 
   function exportar() {
     if (!res) return;
-    const cab = [
-      "CNPJ",
-      "Razão social",
-      "Nome fantasia",
-      "Situação",
-      "Data da situação",
-      "Fundação",
-      "Endereço",
-      "Telefone",
-      "E-mail",
-      "CNAE principal",
-      "Quadro social",
-    ];
+    const cab = [...COLUNAS.map((c) => c.titulo), "Quadro Social"];
     const linhas = res.empresas.map((e) => [
-      formatarCnpj(e.cnpj),
-      e.razao_social,
-      e.nome_fantasia,
-      e.situacao,
-      data(e.data_situacao),
-      data(e.fundacao),
-      endereco(e),
-      e.telefone,
-      e.email,
-      e.cnae_principal,
+      ...COLUNAS.map((c) => c.valor(e).replace(/\n/g, " / ")),
       e.socios.map((s) => `${s.nome} (${s.qualificacao})`).join(" | "),
     ]);
     const csv = [cab, ...linhas]
@@ -195,7 +227,7 @@ function CnpjsPage() {
       </PageHeader>
 
       <main className="flex min-h-0 flex-1 gap-3 overflow-hidden p-3 print:block print:overflow-visible print:p-0">
-        <aside className="flex w-64 shrink-0 flex-col gap-2 print:hidden">
+        <aside className="flex w-60 shrink-0 flex-col gap-2 print:hidden">
           <label className="label-caps" htmlFor="cnpjs">
             CNPJs (até {MAX_CNPJS}, um por linha)
           </label>
@@ -215,14 +247,15 @@ function CnpjsPage() {
             <Network className="h-4 w-4" />{" "}
             {rodando ? `Consultando ${cnpjs.length} CNPJ(s)…` : "Ver ligações"}
           </button>
+          <button
+            disabled={!res?.empresas.length || gerando}
+            onClick={gerarFluxograma}
+            title="Abre o fluxograma numa nova aba, em imagem de alta resolução, para dar zoom, imprimir ou baixar"
+            className="flex items-center justify-center gap-1 rounded-lg border px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-50"
+          >
+            <ImageIcon className="h-4 w-4" /> {gerando ? "Gerando…" : "Gerar fluxograma"}
+          </button>
           <div className="grid grid-cols-2 gap-2">
-            <button
-              disabled={!res?.empresas.length}
-              onClick={() => setDados(true)}
-              className="flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs hover:bg-accent disabled:opacity-50"
-            >
-              <Table2 className="h-3.5 w-3.5" /> Dados
-            </button>
             <button
               disabled={!res?.empresas.length}
               onClick={exportar}
@@ -230,17 +263,17 @@ function CnpjsPage() {
             >
               <Download className="h-3.5 w-3.5" /> CSV
             </button>
+            <button
+              disabled={rodando}
+              onClick={() => {
+                setEntrada("");
+                setRes(null);
+              }}
+              className="flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs hover:bg-accent disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Limpar
+            </button>
           </div>
-          <button
-            disabled={rodando}
-            onClick={() => {
-              setEntrada("");
-              setRes(null);
-            }}
-            className="flex items-center justify-center gap-1 rounded-lg border px-3 py-1.5 text-xs hover:bg-accent disabled:opacity-50"
-          >
-            <Trash2 className="h-3.5 w-3.5" /> Limpar
-          </button>
           <div className="space-y-1 rounded-lg border bg-card p-2 text-[11px] text-muted-foreground">
             <div className="font-semibold text-foreground">Linhas do fluxograma</div>
             <Legenda estilo="3px solid" texto="Sócio, empresa sócia, matriz e filial" />
@@ -250,7 +283,7 @@ function CnpjsPage() {
           </div>
         </aside>
 
-        <section className="flex min-w-0 flex-1 flex-col gap-3 print:block">
+        <section className="flex min-w-0 flex-1 flex-col gap-3 overflow-auto print:block print:overflow-visible">
           <div className="hidden print:mb-2 print:block">
             <div className="text-base font-semibold">Ligações entre empresas</div>
             <div className="text-xs">
@@ -259,25 +292,69 @@ function CnpjsPage() {
             </div>
           </div>
 
-          <div className="relative flex min-h-0 flex-[3] items-center justify-center rounded-xl border bg-card p-2 print:h-[115mm] print:break-inside-avoid">
-            {!res && !rodando && (
-              <p className="text-sm text-muted-foreground">
-                Informe os CNPJs e clique em <b>Ver ligações</b>.
-              </p>
-            )}
-            {rodando && <p className="text-sm text-muted-foreground">Consultando a Receita…</p>}
-            {res && !res.empresas.length && (
-              <p className="text-sm text-muted-foreground">Nenhum CNPJ pôde ser consultado.</p>
-            )}
-            {erroDesenho && <p className="text-sm text-destructive">{erroDesenho}</p>}
-            <div
-              ref={diagrama}
-              className={cn("h-full w-full", !res?.empresas.length && "hidden")}
-            />
-          </div>
+          {!res && (
+            <div className="flex flex-1 items-center justify-center rounded-xl border bg-card p-6 text-sm text-muted-foreground">
+              {rodando ? (
+                "Consultando a Receita…"
+              ) : (
+                <span>
+                  Informe os CNPJs e clique em <b>Ver ligações</b>.
+                </span>
+              )}
+            </div>
+          )}
+
+          {res && res.empresas.length > 0 && (
+            <div className="shrink-0 rounded-xl border bg-card print:break-inside-avoid">
+              <div className="border-b px-3 py-1.5 text-xs font-semibold">Dados das empresas</div>
+              <table className="w-full text-[11px]">
+                <thead className="bg-muted/50 text-left">
+                  <tr>
+                    {[...COLUNAS.map((c) => c.titulo), "Quadro Social"].map((h) => (
+                      <th key={h} className="px-1.5 py-1 font-semibold">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {res.empresas.map((e) => (
+                    <tr key={e.cnpj} className="border-t align-top">
+                      {COLUNAS.map((c) => (
+                        <td
+                          key={c.titulo}
+                          className={cn(
+                            "px-1.5 py-1",
+                            c.classe,
+                            c.titulo === "Situação" &&
+                              e.situacao.toUpperCase() !== "ATIVA" &&
+                              "font-semibold text-destructive",
+                            c.titulo === "Fundação" &&
+                              empresaNova(e) &&
+                              "font-semibold text-orange-600",
+                          )}
+                        >
+                          {c.valor(e) || <span className="text-muted-foreground">—</span>}
+                        </td>
+                      ))}
+                      <td className="min-w-48 px-1.5 py-1">
+                        {e.socios.length === 0 && <span className="text-muted-foreground">—</span>}
+                        {e.socios.map((s) => (
+                          <div key={`${s.nome}-${s.documento ?? ""}`}>
+                            {s.nome}{" "}
+                            <span className="text-muted-foreground">({s.qualificacao})</span>
+                          </div>
+                        ))}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
 
           {res && (
-            <div className="min-h-0 flex-[2] overflow-auto rounded-xl border bg-card p-3 text-xs print:mt-2 print:overflow-visible">
+            <div className="rounded-xl border bg-card p-3 text-xs print:mt-2">
               <div className="columns-1 gap-4 lg:columns-2 print:columns-2">
                 {comItens.map((t) => (
                   <div
@@ -290,11 +367,22 @@ function CnpjsPage() {
                         (ligação {NOME_FORCA[t.forca]})
                       </span>
                     </div>
-                    <ul className="list-disc pl-4">
-                      {t.itens.map((i) => (
-                        <li key={i}>{i}</li>
-                      ))}
-                    </ul>
+                    {t.itens.map((i) =>
+                      i.empresas ? (
+                        <div key={i.texto} className="mt-1">
+                          <div className="font-medium">{i.texto}</div>
+                          <ul className="list-disc pl-5">
+                            {i.empresas.map((e) => (
+                              <li key={e}>{e}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : (
+                        <ul key={i.texto} className="list-disc pl-4">
+                          <li>{i.texto}</li>
+                        </ul>
+                      ),
+                    )}
                   </div>
                 ))}
                 {res.semLigacao.length > 0 && (
@@ -331,83 +419,6 @@ function CnpjsPage() {
           )}
         </section>
       </main>
-
-      <Dialog open={dados} onOpenChange={setDados}>
-        <DialogContent className="max-h-[90vh] max-w-[95vw] overflow-auto rounded-xl">
-          <DialogHeader>
-            <DialogTitle>Dados das empresas</DialogTitle>
-          </DialogHeader>
-          <table className="w-max min-w-full text-xs">
-            <thead className="border-b bg-muted/50 text-left">
-              <tr>
-                {[
-                  "CNPJ",
-                  "Razão social / fantasia",
-                  "Situação",
-                  "Fundação",
-                  "Endereço",
-                  "Telefone",
-                  "E-mail",
-                  "CNAE principal",
-                  "Quadro social",
-                ].map((h) => (
-                  <th key={h} className="px-2 py-2 font-semibold">
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {res?.empresas.map((e) => (
-                <tr key={e.cnpj} className="border-b align-top">
-                  <td className="whitespace-nowrap px-2 py-1.5 font-mono">
-                    {formatarCnpj(e.cnpj)}
-                    <div className="text-[10px] text-muted-foreground">{e.fonte}</div>
-                  </td>
-                  <td className="max-w-64 px-2 py-1.5">
-                    {e.razao_social}
-                    {e.nome_fantasia && (
-                      <div className="text-muted-foreground">{e.nome_fantasia}</div>
-                    )}
-                  </td>
-                  <td
-                    className={cn(
-                      "whitespace-nowrap px-2 py-1.5",
-                      e.situacao.toUpperCase() !== "ATIVA" && "font-semibold text-destructive",
-                    )}
-                  >
-                    {e.situacao}
-                    <div className="text-muted-foreground">{data(e.data_situacao)}</div>
-                  </td>
-                  <td
-                    className={cn(
-                      "whitespace-nowrap px-2 py-1.5",
-                      empresaNova(e) && "font-semibold text-orange-600",
-                    )}
-                  >
-                    {data(e.fundacao)}
-                  </td>
-                  <td className="max-w-72 px-2 py-1.5">{endereco(e)}</td>
-                  <td className="px-2 py-1.5">{e.telefone}</td>
-                  <td className="px-2 py-1.5">{e.email}</td>
-                  <td className="max-w-64 px-2 py-1.5">{e.cnae_principal}</td>
-                  <td className="min-w-56 px-2 py-1.5">
-                    {e.socios.length === 0 && <span className="text-muted-foreground">—</span>}
-                    {e.socios.map((s) => (
-                      <div key={`${s.nome}-${s.documento ?? ""}`}>
-                        {s.nome} <span className="text-muted-foreground">({s.qualificacao})</span>
-                      </div>
-                    ))}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="text-xs text-muted-foreground">
-            Situação diferente de Ativa em vermelho; empresa aberta há menos de 1 ano em laranja.
-          </p>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
