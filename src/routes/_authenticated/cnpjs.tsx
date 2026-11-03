@@ -379,10 +379,26 @@ function CnpjsPage() {
           </div>
           <div className="space-y-1 rounded-lg border bg-card p-2 text-[11px] text-muted-foreground">
             <div className="font-semibold text-foreground">Linhas do fluxograma</div>
-            <Legenda estilo="3px solid" texto="Sócio, empresa sócia, matriz e filial" />
-            <Legenda estilo="1.5px solid" texto="Parentesco, nomes parecidos" />
-            <Legenda estilo="2px dashed" texto="Endereço" />
-            <Legenda estilo="2px dotted" texto="Telefone ou e-mail" />
+            <Legenda
+              estilo="3px solid"
+              texto="Sócio ou empresa sócia (matriz e filiais ficam na mesma caixa)"
+            />
+            <Legenda
+              estilo="2.5px solid"
+              cor="#b45309"
+              texto="Indício forte: mesmo endereço, nome de sócio"
+            />
+            <Legenda estilo="1.5px solid" texto="Indício médio: parentesco, mesmo nome" />
+            <Legenda
+              estilo="1px dashed"
+              cor="#94a3b8"
+              texto="Indício fraco: sobrenome comum, vizinhas, telefone"
+            />
+            <Legenda
+              estilo="1px dotted"
+              cor="#94a3b8"
+              texto="Telefone/e-mail do provável contador"
+            />
           </div>
         </aside>
 
@@ -567,6 +583,7 @@ function CnpjsPage() {
 function Veredito({ res }: { res: ResultadoLigacoes }) {
   const economicos = (res.veredito ?? []).filter((g) => g.tipo === "economico");
   const porLigacoes = (res.veredito ?? []).filter((g) => g.tipo === "ligacoes");
+  const fracos = (res.veredito ?? []).filter((g) => g.tipo === "fracos");
   // No grupo por ligações, indica quem já está num grupo econômico.
   const economicoDe = new Map(economicos.flatMap((g, i) => g.empresas.map((e) => [e, i + 1])));
   const grupo = (g: GrupoVeredito, titulo: string, conclusao: string, cor: string) => (
@@ -576,13 +593,29 @@ function Veredito({ res }: { res: ResultadoLigacoes }) {
         {g.empresas.map((e) => (
           <li key={e}>
             {e}
-            {g.tipo === "ligacoes" && economicoDe.has(e) && (
+            {g.tipo !== "economico" && economicoDe.has(e) && (
               <span className="text-muted-foreground"> (Grupo econômico {economicoDe.get(e)})</span>
             )}
           </li>
         ))}
       </ul>
-      <div className="mt-0.5 text-muted-foreground">Por quê: {g.motivos.join("; ")}.</div>
+      {g.tipo === "ligacoes" && g.motivos.length > 1 ? (
+        <div className="mt-0.5 text-muted-foreground">
+          Por quê:
+          <ul className="list-disc pl-5">
+            {g.motivos.map((m) => (
+              <li key={m}>{m}</li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <div className="mt-0.5 text-muted-foreground">Por quê: {g.motivos.join("; ")}.</div>
+      )}
+      {!!g.alertas?.length && (
+        <div className="mt-0.5 text-red-700">
+          Atenção, empresa encerrada ou irregular no grupo: {g.alertas.join("; ")}.
+        </div>
+      )}
       <div className="mt-0.5 font-medium">Veredito: {conclusao}</div>
     </div>
   );
@@ -602,8 +635,16 @@ function Veredito({ res }: { res: ResultadoLigacoes }) {
           grupo(
             g,
             `Grupo por ligações ${i + 1}`,
-            "há indícios de que atuam juntas, sem raiz de CNPJ ou sócio em comum entre todas. Confirmar antes de tratar como grupo.",
+            "os indícios somados (endereço, nome, parentesco...) indicam que atuam juntas, sem raiz de CNPJ ou sócio em comum entre todas. Confirmar antes de tratar como grupo.",
             "border-l-amber-500",
+          ),
+        )}
+        {fracos.map((g) =>
+          grupo(
+            g,
+            "Só indícios fracos",
+            "ligação fraca com as demais (ex.: mesmo contador, sobrenome comum, loja vizinha). Não tratar como grupo sem outra confirmação.",
+            "border-l-slate-400",
           ),
         )}
         {res.semLigacao.length > 0 && (
@@ -626,10 +667,18 @@ function Veredito({ res }: { res: ResultadoLigacoes }) {
   );
 }
 
-function Legenda({ estilo, texto }: { estilo: string; texto: string }) {
+function Legenda({
+  estilo,
+  texto,
+  cor = "#334155",
+}: {
+  estilo: string;
+  texto: string;
+  cor?: string;
+}) {
   return (
     <div className="flex items-center gap-2">
-      <span className="inline-block w-8" style={{ borderTop: `${estilo} #334155` }} />
+      <span className="inline-block w-8 shrink-0" style={{ borderTop: `${estilo} ${cor}` }} />
       {texto}
     </div>
   );

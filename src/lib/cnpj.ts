@@ -366,6 +366,16 @@ const GENERICAS = new Set([
   "MATRIZ",
   "UNIPESSOAL",
   "MICROEMPRESA",
+  // Palavras do ramo (colchões e móveis): quase todo cliente tem, então não diferenciam empresas.
+  "COLCHOES",
+  "COLCHAO",
+  "COLCHOARIA",
+  "MOVEIS",
+  "MOVEL",
+  "ESTOFADOS",
+  "ESTOFADO",
+  "DECORACOES",
+  "MAGAZINE",
 ]);
 
 export function nucleoNome(nome: string) {
