@@ -108,7 +108,9 @@ describe("ligações entre empresas", () => {
     expect(eco!.motivos).toContain("mesma raiz de CNPJ (matriz e filial)");
     expect(lig!.tipo).toBe("ligacoes");
     expect(lig!.empresas.join()).toMatch(/GAMA.*DELTA/);
-    expect(lig!.motivos).toEqual(["sobrenome em comum entre sócios"]);
+    expect(lig!.motivos).toContain(
+      "GAMA COLCHOES LTDA × DELTA TECIDOS LTDA: parentesco (FONTOURA)",
+    );
   });
 
   it("lista as empresas sem ligação e monta o Mermaid", () => {
@@ -116,8 +118,11 @@ describe("ligações entre empresas", () => {
     expect(r.mermaid).toMatch(/^flowchart LR/);
     expect(r.mermaid).toContain('S0(("JOAO PEDRO MAGALHAES")):::socio');
     expect(r.mermaid).toContain('S0 ==>|"Sócio-Administrador"| E0');
-    expect(r.mermaid).toContain("stroke-dasharray:8 4");
-    expect(r.mermaid).toContain("stroke-dasharray:2 3");
+    // Matriz e filial na mesma caixa; indícios sem seta.
+    expect(r.mermaid).toContain(
+      'E0["ALFA MOVEIS LTDA<br/>11.222.333/0001-81<br/>11.222.333/0002-62"]',
+    );
+    expect(r.mermaid).toContain('E2 ---|"Parentesco: FONTOURA"| E3');
   });
 
   it("sobrenomes comuns só contam se forem o último", () => {
@@ -145,5 +150,132 @@ describe("ligações entre empresas", () => {
     expect(formatarEntradaCnpjs("11222333000181, 44555666000181")).toBe(
       "11.222.333/0001-81\n44.555.666/0001-81",
     );
+  });
+});
+
+/* Caso real (03/11/2026): colchoarias da Av. Silviano Brandão com o mesmo contador. */
+describe("grupo grande com contador em comum", () => {
+  const tel = "(31) 33141850";
+  const contab = "constituicaodeempresas@hotmail.com";
+  const socio = (nome: string, doc: string) => ({
+    nome,
+    qualificacao: "Sócio-Administrador",
+    documento: doc,
+  });
+  const loja = (
+    cnpj: string,
+    razao: string,
+    numero: string,
+    s: ReturnType<typeof socio>[],
+    x: Partial<Empresa> = {},
+  ) =>
+    emp({
+      cnpj,
+      razao_social: razao,
+      logradouro: "AVENIDA SILVIANO BRANDAO",
+      numero,
+      cidade: "BELO HORIZONTE",
+      uf: "MG",
+      telefone: tel,
+      email: contab,
+      socios: s,
+      ...x,
+    });
+  const mario = socio("MARIO RODRIGUES JUNIOR", "***286406**");
+  const anaFlavia = socio("ANA FLAVIA SOUZA RODRIGUES", "***112946**");
+  const anaPaula = socio("ANA PAULA SOUZA RODRIGUES", "***000001**");
+  const empresas = [
+    loja("04384888000164", "ANA FLAVIA COLCHOES LTDA", "2222", [mario], {
+      situacao: "INAPTA",
+      logradouro: "AVENIDA DOM PEDRO II",
+      telefone: "(31) 33751211",
+    }),
+    loja("04384888000245", "ANA FLAVIA COLCHOES LTDA", "1307", [mario], {
+      situacao: "INAPTA",
+      telefone: "",
+      email: "",
+    }),
+    loja("04838326000143", "DREAM'S COLCHOES LTDA", "2278", [anaPaula, mario], {
+      nome_fantasia: "ANA FLAVIA COLCHOES",
+      situacao: "BAIXADA",
+    }),
+    loja("16690350000167", "FIRENZE COLCHOES LTDA", "621", [anaFlavia], {
+      logradouro: "RUA PARA DE MINAS",
+    }),
+    loja("16690350000248", "FIRENZE COLCHOES LTDA", "921", [anaFlavia]),
+    loja(
+      "34431597000140",
+      "BLUE COLCHOES LTDA",
+      "2399",
+      [socio("ALOISIO JOSE BATISTA", "***1**")],
+      {
+        situacao: "BAIXADA",
+      },
+    ),
+    loja("41010548000108", "MARIA CLARA COLCHOES LTDA", "1307", [
+      socio("RAFAEL PEIXOTO CERQUEIRA", "***2**"),
+    ]),
+    loja(
+      "42641881000170",
+      "RC COLCHOES LTDA",
+      "1521",
+      [socio("SERGIO AUGUSTO RODRIGUES SEGUNDO", "***3**")],
+      { logradouro: "AVENIDA DOM JOAO VI", nome_fantasia: "FEIRAO DOS COLCHOES" },
+    ),
+    loja("43660345000184", "FERREIRA COLCHOES LTDA", "2282", [
+      socio("HENRIQUE GONZAGA FERREIRA LAGE", "***4**"),
+    ]),
+    loja("59888593000117", "HF COLCHOES LTDA", "2231", [
+      socio("MARCIA GONZAGA QUEIROZ LAGE", "***5**"),
+    ]),
+  ];
+  const r = compararEmpresas(empresas);
+  const textos = (tipo: string) =>
+    r.topicos.find((t) => t.tipo === tipo)!.itens.map((i) => i.texto);
+
+  it("telefone e e-mail do contador viram um nó, não ligam todas com todas", () => {
+    expect(r.mermaid).toContain("provável contador");
+    expect(r.mermaid).not.toMatch(/---\|"[^"]*Telefone/);
+    expect(textos("contato").join()).toContain("provável contato do contador");
+  });
+
+  it("parentesco: SOUZA RODRIGUES é forte, RODRIGUES sozinho é fraco, sem repetir por filial", () => {
+    const p = textos("parentesco");
+    expect(p).toContain(
+      "ANA FLAVIA SOUZA RODRIGUES e ANA PAULA SOUZA RODRIGUES (SOUZA, RODRIGUES)",
+    );
+    expect(p.filter((t) => t.startsWith("ANA FLAVIA SOUZA RODRIGUES e MARIO"))).toHaveLength(1);
+    expect(p.find((t) => t.includes("SERGIO"))).toContain("indício fraco");
+    expect(p.join()).toContain("GONZAGA, LAGE");
+    expect(p.join()).not.toContain("BATISTA");
+  });
+
+  it("nome parecido ignora a palavra COLCHOES e acha o nome da sócia", () => {
+    const n = textos("nomes").join("\n");
+    expect(n).not.toContain("BLUE");
+    expect(n).not.toContain("FEIRAO");
+    expect(n).toContain(
+      'Nome "ANA FLAVIA COLCHOES LTDA" igual ao do sócio ANA FLAVIA SOUZA RODRIGUES',
+    );
+  });
+
+  it("mesmo endereço com empresa inapta indica sucessão; mesma rua só se vizinhas", () => {
+    const e = textos("endereco").join("\n");
+    expect(e).toMatch(/ANA FLAVIA COLCHOES LTDA está INAPTA.*possível sucessão/);
+    expect(e).toContain("vizinhas na mesma rua");
+    expect(e).not.toMatch(/números 921 e 2399/);
+  });
+
+  it("veredito não junta tudo: o contador sozinho fica em indícios fracos", () => {
+    const lig = r.veredito.filter((g) => g.tipo === "ligacoes");
+    const todas = lig.flatMap((g) => g.empresas).join();
+    expect(todas).toContain("FIRENZE");
+    expect(todas).toContain("MARIA CLARA");
+    expect(todas).not.toContain("RC COLCHOES");
+    const fracos = r.veredito.find((g) => g.tipo === "fracos")!;
+    expect(fracos.empresas.join()).toContain("RC COLCHOES");
+    expect(fracos.motivos).toContain("mesmo contador (telefone ou e-mail)");
+    const eco = r.veredito.find((g) => g.tipo === "economico")!;
+    expect(eco.alertas!.join()).toContain("INAPTA");
   });
 });
