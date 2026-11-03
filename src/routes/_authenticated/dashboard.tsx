@@ -4,6 +4,7 @@ import toast from "react-hot-toast";
 import { Cell, Pie, PieChart, Tooltip } from "recharts";
 import { Plus, Settings, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/layout/PageHeader";
+import { FluxoMes } from "@/components/dashboard/FluxoMes";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
@@ -73,6 +74,7 @@ function DashboardPage() {
   const [mensal, setMensal] = useState<LinhaMes[]>([]);
   const [lancamentos, setLancamentos] = useState<Lancamento[]>([]);
   const [config, setConfig] = useState(false);
+  const [versao, setVersao] = useState(0);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => setUserId(data.user?.id ?? null));
@@ -125,6 +127,7 @@ function DashboardPage() {
   const recarregar = () => {
     carregarDia();
     carregarMes();
+    setVersao((v) => v + 1);
   };
 
   async function excluir(l: Lancamento) {
@@ -145,6 +148,24 @@ function DashboardPage() {
 
   const nomeUnidade = (c: number) => unidades.find((u) => u.codigo === c)?.nome ?? String(c);
   const anos = Array.from({ length: 5 }, (_, i) => hoje.getFullYear() - 3 + i);
+  const seletorMes = (
+    <div className="flex gap-2">
+      <select value={mes} onChange={(e) => setMes(Number(e.target.value))} className={field}>
+        {MESES.map((m, i) => (
+          <option key={m} value={i + 1}>
+            {m}
+          </option>
+        ))}
+      </select>
+      <select value={ano} onChange={(e) => setAno(Number(e.target.value))} className={field}>
+        {anos.map((a) => (
+          <option key={a} value={a}>
+            {a}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
 
   return (
     <>
@@ -168,6 +189,7 @@ function DashboardPage() {
             if (d === dataConsulta) carregarDia();
             else setDataConsulta(d);
             carregarMes();
+            setVersao((v) => v + 1);
           }}
         />
 
@@ -257,35 +279,7 @@ function DashboardPage() {
             </div>
           </Card>
 
-          <Card
-            titulo="Média mensal"
-            acoes={
-              <div className="flex gap-2">
-                <select
-                  value={mes}
-                  onChange={(e) => setMes(Number(e.target.value))}
-                  className={field}
-                >
-                  {MESES.map((m, i) => (
-                    <option key={m} value={i + 1}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={ano}
-                  onChange={(e) => setAno(Number(e.target.value))}
-                  className={field}
-                >
-                  {anos.map((a) => (
-                    <option key={a} value={a}>
-                      {a}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            }
-          >
+          <Card titulo="Média mensal" acoes={seletorMes}>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="border-b bg-muted/50">
@@ -337,6 +331,15 @@ function DashboardPage() {
             </p>
           </Card>
         </div>
+
+        <FluxoMes
+          mes={mes}
+          ano={ano}
+          unidades={unidades}
+          mensal={mensal}
+          versao={versao}
+          seletor={seletorMes}
+        />
 
         <Card titulo={`Liberados x Cancelados — ${MESES[mes - 1]}/${ano}`}>
           <div className="mb-2 flex gap-4 text-xs text-muted-foreground">
