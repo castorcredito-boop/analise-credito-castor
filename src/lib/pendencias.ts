@@ -85,9 +85,67 @@ export function htmlParaTexto(html: string): string | null {
   return linhas.length >= 2 ? linhas.join("\n") : null;
 }
 
+/**
+ * Junta os pedaços da Cond Pgto quebrada pelo painel ("ORDEM DE P" + "AGAMENTO", "30/60 - 2%" + "FINANC").
+ * O painel corta o texto a cada 10 letras: cola sem espaço quando o corte caiu no meio de uma palavra
+ * ou número e com espaço quando caiu depois de "-" ou "%".
+ */
+export function juntarCondicao(partes: string[]): string {
+  let r = "";
+  for (const bruta of partes) {
+    const p = bruta.replace(/\s+/g, " ").trim();
+    if (!p) continue;
+    if (!r) r = p;
+    else r += /[A-Za-z0-9/,.]$/.test(r) && /^[A-Za-z0-9/,.%]/.test(p) ? p : ` ${p}`;
+  }
+  return r;
+}
+
+/**
+ * Texto colado "sem formatação" da Aprovação de Cadastros: cada pedido vem em várias linhas
+ * (# Emp Pedido Mot e o começo da Cond Pgto; o resto da Cond Pgto; Cliente em diante) e às vezes
+ * com "Liberar no Logix" solto depois. Remonta um pedido por linha, separado por tab.
+ * Se o texto não estiver nesse formato, devolve como veio.
+ */
+function religarSemFormatacao(texto: string): string {
+  const linhas = texto.split(/\r?\n/);
+  const iCab = linhas.findIndex((l) => {
+    const c = l.split("\t").map(norm);
+    return c.some((x) => /^ped(ido)?\.?$/.test(x)) && c.some((x) => /cond\.?\s*pgto/.test(x));
+  });
+  if (iCab < 0) return texto;
+  const cab = linhas[iCab]!.split("\t").map(norm);
+  const iCond = cab.findIndex((x) => /cond\.?\s*pgto/.test(x));
+  const total = cab.length;
+
+  const saida = [linhas[iCab]!];
+  let inicio: string[] | null = null;
+  let partes: string[] = [];
+  let mudou = false;
+  for (const l of linhas.slice(iCab + 1)) {
+    const c = l.split("\t");
+    if (inicio) {
+      if (c.length === 1) { partes.push(l); continue; } // continuação da Cond Pgto
+      const row = [...inicio, juntarCondicao(partes), ...c];
+      while (row.length < total) row.push(""); // completa as colunas vazias (ex.: antes de "Liberar no Logix")
+      saida.push(row.join("\t"));
+      inicio = null; mudou = true;
+      continue;
+    }
+    // Começo de pedido quebrado: termina na Cond Pgto (# Emp Pedido Mot Cond)
+    if (c.length === iCond + 1 && c.length < total && /^\s*\d+\s*$/.test(c[0] ?? "")) {
+      inicio = c.slice(0, iCond);
+      partes = [c[iCond]!];
+      continue;
+    }
+    if (c.length > 1) saida.push(l); // linha inteira normal; o resto ("Liberar no Logix") é descartado
+  }
+  return mudou ? saida.join("\n") : texto;
+}
+
 /** Separa em linhas/células e religa linhas quebradas (células com quebra de linha dentro). */
 function montarLinhas(texto: string, sep: string): string[][] {
-  const brutas = texto
+  const brutas = religarSemFormatacao(texto)
     .split(/\r?\n/)
     .filter((l) => l.trim())
     .map((l) => l.split(sep).map((c) => c.replace(/\s+/g, " ").trim()));
@@ -158,8 +216,6 @@ export function parseColado(texto: string): Pendencia[] {
     }
   });
 
-  const marca = cab.indexOf("marca");
-
   return linhas
     .slice(iCab + 1)
     .map((c) => {
@@ -187,7 +243,8 @@ export function parseColado(texto: string): Pendencia[] {
         pedido: g("pedido"),
         emissao,
         motivo: g("motivo") || "0",
-        pagamento: [g("pagamento"), marca >= 0 ? (c[marca] ?? "").trim() : ""].filter(Boolean).join(" "),
+        // A Marca (BLU, FRANQUEADA, E7/OP...) diz onde o cliente pode operar, não a condição do pedido: é ignorada
+        pagamento: g("pagamento"),
         vendedor: g("vendedor"),
         valor: g("valor"),
       };
