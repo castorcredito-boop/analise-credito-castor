@@ -460,6 +460,10 @@ function LancarPedidos({
 
   return (
     <Card titulo="Lançar pedidos">
+            <p className="mb-3 text-xs text-muted-foreground">
+        Entradas e Liberados chegam automaticamente da Conferência de Pedidos. Use este formulário
+        só para pedidos que entram ou saem por fora do sistema, e para Cancelados.
+      </p>
       <form onSubmit={salvar} className="flex flex-wrap items-end gap-3">
         <label className="grid gap-1">
           <span className="label-caps">Data</span>
