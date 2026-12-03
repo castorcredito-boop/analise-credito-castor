@@ -73,6 +73,9 @@ function DashboardPage() {
   const [dia, setDia] = useState<LinhaDia[]>([]);
   const [mensal, setMensal] = useState<LinhaMes[]>([]);
   const [lancamentos, setLancamentos] = useState<Lancamento[]>([]);
+  const [automaticos, setAutomaticos] = useState<
+    { data: string; quantidade: number; unidade: number; tipo: string }[]
+  >([]);
   const [config, setConfig] = useState(false);
   const [versao, setVersao] = useState(0);
 
@@ -93,16 +96,18 @@ function DashboardPage() {
   }, []);
 
   const carregarDia = useCallback(async () => {
-    const [r, l] = await Promise.all([
+    const [r, l, a] = await Promise.all([
       db.rpc("dashboard_dia", { p_data: dataConsulta }),
       db.from("lancamentos_dashboard").select("*").eq("data", dataConsulta).order("criado_em"),
+      db.from("movimentos_conferencia").select("data, quantidade, unidade, tipo").eq("data", dataConsulta),
     ]);
-    if (r.error || l.error) {
+    if (r.error || l.error || a.error) {
       toast.error("Erro ao carregar os números do dia");
       return;
     }
     setDia((r.data ?? []) as LinhaDia[]);
     setLancamentos((l.data ?? []) as Lancamento[]);
+    setAutomaticos((a.data ?? []) as { data: string; quantidade: number; unidade: number; tipo: string }[]);
   }, [dataConsulta]);
 
   const carregarMes = useCallback(async () => {
@@ -247,7 +252,7 @@ function DashboardPage() {
 
             <div className="mt-4">
               <div className="label-caps mb-1">Lançamentos de {dataBR(dataConsulta)}</div>
-              {lancamentos.length === 0 ? (
+              {lancamentos.length + automaticos.length === 0 ? (
                 <p className="text-sm text-muted-foreground">Nenhum lançamento nesta data.</p>
               ) : (
                 <ul className="max-h-60 divide-y overflow-y-auto rounded-lg border text-sm">
@@ -272,6 +277,18 @@ function DashboardPage() {
                           <Trash2 className="h-4 w-4" />
                         </button>
                       )}
+                    </li>
+                  ))}
+                  {automaticos.map((a, i) => (
+                    <li
+                      key={`auto-${a.unidade}-${a.tipo}-${i}`}
+                      className="flex items-center justify-between gap-2 bg-muted/30 px-3 py-1.5"
+                    >
+                      <span>
+                        <b className="tabular-nums">{a.quantidade}</b> {a.tipo} ·{" "}
+                        {codigoUnidade(a.unidade)} {nomeUnidade(a.unidade)}
+                        <span className="ml-1 text-xs text-muted-foreground">(automático)</span>
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -460,7 +477,7 @@ function LancarPedidos({
 
   return (
     <Card titulo="Lançar pedidos">
-            <p className="mb-3 text-xs text-muted-foreground">
+      <p className="mb-3 text-xs text-muted-foreground">
         Entradas e Liberados chegam automaticamente da Conferência de Pedidos. Use este formulário
         só para pedidos que entram ou saem por fora do sistema, e para Cancelados.
       </p>
