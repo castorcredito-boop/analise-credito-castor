@@ -1,5 +1,5 @@
 # Análise de Crédito — Colchões Castor
-## Passo a passo completo (instalação fora do Lovable) e manual técnico
+## Passo a passo completo (instalação) e manual técnico
 
 ---
 
@@ -97,7 +97,7 @@ RESEND_API_KEY=re_xxxxxxxx
 EMAIL_FROM=credito@colchoescastor.com.br
 EMAIL_FROM_NAME=Análise de Crédito Castor
 ```
-> Fora do Lovable **não** use `LOVABLE_API_KEY` — sem ela o sistema envia direto pela Resend.
+> Sem `LOVABLE_API_KEY` o sistema envia direto pela Resend (é o caminho padrão).
 > Sem `RESEND_API_KEY` o sistema funciona, mas registra o e-mail como "não configurado" sem enviar.
 
 ### Passo 5 — Rodar no seu computador
@@ -120,7 +120,6 @@ Teste rápido:
 4. Cloudflare → seu Worker → **Settings → Variables**: cadastre as mesmas variáveis do `.env` (`RESEND_API_KEY` como *secret*).
 5. Supabase → **Authentication → URL Configuration**: coloque o endereço publicado em "Site URL".
 
-> Alternativa mais simples: manter no Lovable e clicar em **Publicar** — nada deste passo é necessário.
 > Para Vercel/Netlify, ajuste o alvo de build do Nitro no `vite.config.ts` (ex.: preset `vercel`).
 
 ### Passo 7 — Finalização / entrega
