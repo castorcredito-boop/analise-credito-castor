@@ -20,15 +20,11 @@ function tabela(p: DadosEmail) {
 
 async function enviar(to: string, subject: string, html: string): Promise<"enviado" | "falhou" | "nao_configurado"> {
   const key = process.env["RESEND_API_KEY"];
-  const lovableKey = process.env["LOVABLE_API_KEY"];
   if (!key) return "nao_configurado";
   const from = `${process.env["EMAIL_FROM_NAME"] ?? "Análise de Crédito"} <${process.env["EMAIL_FROM"] ?? "onboarding@resend.dev"}>`;
-  const viaGateway = !!lovableKey;
-  const res = await fetch(viaGateway ? "https://connector-gateway.lovable.dev/resend/emails" : "https://api.resend.com/emails", {
+  const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
-    headers: viaGateway
-      ? { "Content-Type": "application/json", Authorization: `Bearer ${lovableKey}`, "X-Connection-Api-Key": key }
-      : { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
     body: JSON.stringify({ from, to: [to], subject, html }),
   });
   if (!res.ok) { console.error("Resend falhou", res.status, await res.text()); return "falhou"; }

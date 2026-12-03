@@ -97,7 +97,7 @@ RESEND_API_KEY=re_xxxxxxxx
 EMAIL_FROM=credito@colchoescastor.com.br
 EMAIL_FROM_NAME=Análise de Crédito Castor
 ```
-> Sem `LOVABLE_API_KEY` o sistema envia direto pela Resend (é o caminho padrão).
+> O sistema envia os e-mails direto pela Resend.
 > Sem `RESEND_API_KEY` o sistema funciona, mas registra o e-mail como "não configurado" sem enviar.
 
 ### Passo 5 — Rodar no seu computador
