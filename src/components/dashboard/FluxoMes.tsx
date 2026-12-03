@@ -46,7 +46,7 @@ async function buscarLancamentos(desde: string) {
       .range(de, de + 999);
     if (error) throw error;
     todos.push(...((data ?? []) as LancamentoFluxo[]));
-    if (!data || data.length < 1000) return todos;
+    if (!data || data.length < 1000) return [...todos, ...(await buscarAutomaticos(desde))];
   }
 }
 
