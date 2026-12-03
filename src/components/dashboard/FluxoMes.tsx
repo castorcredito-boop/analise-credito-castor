@@ -50,6 +50,16 @@ async function buscarLancamentos(desde: string) {
   }
 }
 
+/** Movimentos automáticos vindos da Conferência de Pedidos (não se excluem por aqui). */
+async function buscarAutomaticos(desde: string): Promise<LancamentoFluxo[]> {
+  const { data, error } = await db
+    .from("movimentos_conferencia")
+    .select("data, quantidade, unidade, tipo")
+    .gte("data", desde);
+  if (error) throw error;
+  return ((data ?? []) as Omit<LancamentoFluxo, "id">[]).map((l) => ({ ...l, id: 0 })) as LancamentoFluxo[];
+}
+
 export function FluxoMes({
   mes,
   ano,
