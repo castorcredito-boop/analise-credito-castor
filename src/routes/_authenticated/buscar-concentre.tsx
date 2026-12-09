@@ -10,7 +10,6 @@ import {
   loadRows,
   maskDoc,
   parseCSV,
-  toFileUrl,
   type LinhaIndice,
 } from "@/lib/busca-concentre";
 
@@ -122,6 +121,13 @@ function BuscarConcentrePage() {
     aplicarTexto(await file.text(), file.name);
   }
 
+  function copiarCaminho(caminho: string) {
+    navigator.clipboard
+      .writeText(caminho)
+      .then(() => toast.success("Caminho copiado.", { duration: 6000 }))
+      .catch(() => toast.error("Não foi possível copiar."));
+  }
+
   const digits = doc.replace(/\D/g, "").slice(0, 14);
   const resultados = rows && digits ? buscarConsultas(rows, digits) : [];
   const alvoValido = digits.length === 11 || digits.length === 14;
@@ -159,7 +165,7 @@ function BuscarConcentrePage() {
           <p className="mt-3 text-xs text-muted-foreground">
             {rows
               ? `Índice carregado: ${rows.length} consultas (${nomeArquivo}).`
-              : "Nenhum índice carregado. Clique em \"Carregar padrão\"."}
+              : 'Nenhum índice carregado. Clique em "Carregar padrão".'}
           </p>
         </section>
 
@@ -215,9 +221,7 @@ function BuscarConcentrePage() {
                   </div>
                   <div className="flex shrink-0 gap-2">
                     <a
-                      href={toFileUrl(r.arquivo)}
-                      target="_blank"
-                      rel="noreferrer"
+                      href={"castorpdf:" + encodeURIComponent(r.arquivo)}
                       className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground hover:opacity-90"
                     >
                       <ExternalLink className="h-3.5 w-3.5" />
@@ -225,12 +229,7 @@ function BuscarConcentrePage() {
                     </a>
                     <button
                       type="button"
-                      onClick={() =>
-                        navigator.clipboard
-                          .writeText(r.arquivo)
-                          .then(() => toast.success("Caminho copiado."))
-                          .catch(() => toast.error("Não foi possível copiar."))
-                      }
+                      onClick={() => copiarCaminho(r.arquivo)}
                       className="inline-flex items-center gap-1 rounded-md border px-3 py-1.5 text-sm hover:bg-muted"
                     >
                       <Copy className="h-3.5 w-3.5" />
