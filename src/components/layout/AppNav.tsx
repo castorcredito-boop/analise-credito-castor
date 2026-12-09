@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { BarChart3, Building2, ClipboardList, Home, KanbanSquare, Mail } from "lucide-react";
+import { BarChart3, Building2, ClipboardList, Home, KanbanSquare, Mail, Search } from "lucide-react";
 
 export const ABAS = [
   { to: "/inicio", label: "Início", icon: Home },
@@ -8,6 +8,7 @@ export const ABAS = [
   { to: "/cnpjs", label: "CNPJs", icon: Building2 },
   { to: "/informacoes-comerciais", label: "Informações comerciais", icon: Mail },
   { to: "/pendencias", label: "Pedidos em aberto", icon: ClipboardList },
+  { to: "/buscar-concentre", label: "Buscar Concentre", icon: Search },
 ] as const;
 
 /** Menu de abas fixo no topo de todas as páginas que exigem login. */
