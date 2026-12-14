@@ -34,7 +34,7 @@ export function validarOrdemAto(d: DadosOrdemAto): string | null {
   return null;
 }
 
-/** Monta assunto e corpo do e-mail de Ordem de pagamento / ATO. Mesmo formato de assunto dos demais e-mails. */
+/** Monta assunto e corpo do e-mail de Ordem de pagamento / ATO, seguindo os modelos aprovados. */
 export function montarEmailOrdemAto(
   p: Pendencia,
   nomeVendedor: string,
@@ -47,28 +47,32 @@ export function montarEmailOrdemAto(
   const rotulo = d.modalidade === "ato" ? `ATO ${d.percentualAto}%` : "ORDEM DE PAGAMENTO";
   const assunto = `COD: ${p.codigo} - CLIENTE: ${p.cliente} - ${rotulo}`;
 
-  const condicao =
+  const abertura =
     d.modalidade === "ato"
-      ? `Para a liberação deste pedido será necessário o pagamento de ATO de ${d.percentualAto}% do valor do pedido, antes da liberação.`
-      : "Para a liberação deste pedido será necessária a emissão de Ordem de pagamento antes da liberação.";
+      ? `Referente ao pedido abaixo não será possível atender este cliente na condição solicitada, no momento só está autorizado com Ordem de Pagamento ou com Ato de ${d.percentualAto}%, conforme o(s) motivo(s) destacado(s) abaixo.`
+      : "Referente ao pedido abaixo não será possível atender este cliente na condição solicitada, no momento só está autorizado com Ordem de Pagamento, conforme o(s) motivo(s) destacado(s) abaixo.";
+  const fechamento =
+    d.modalidade === "ato"
+      ? "O pedido será cancelado e se o cliente estiver de acordo refazer conforme autorizado."
+      : "O pedido será cancelado e se o cliente estiver de acordo refazer como OP.";
 
   const linhasMotivos = [...d.motivos, ...(d.outroMotivo.trim() ? [d.outroMotivo.trim()] : [])];
 
   return {
     assunto,
     corpo: [
-      `${saud}${primeiro ? ` ${primeiro}` : ""},`,
-      "",
-      condicao,
+      `${saud}${primeiro ? `, ${primeiro}` : ""}`,
+      abertura,
+      fechamento,
       "",
       `Código: ${p.codigo} - Cliente: ${p.cliente}`,
-      `PEDIDO: ${p.pedido}`,
+      "",
+      `PEDIDO LOGIX: ${p.pedido}`,
       "",
       "Motivo(s):",
       ...linhasMotivos.map((m) => `- ${m}`),
       "",
       "Atenciosamente,",
-      "Análise de Crédito",
     ].join("\n"),
   };
 }
