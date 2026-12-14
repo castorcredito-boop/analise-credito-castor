@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type ClipboardEvent } from "react";
 import { ArrowLeft, ClipboardPaste, Mail, Search, Trash2, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
+import { ModalOrdemAto } from "@/components/pendencias/ModalOrdemAto";
 import type { Vendedor } from "@/types";
 import {
   acharVendedor, diasEmAberto, htmlParaTexto, montarEmail, nomeCurto, parseColado, tipoDe,
@@ -52,6 +53,7 @@ function PendenciasPage() {
   const [vendedores, setVendedores] = useState<Vendedor[]>([]);
   const [colar, setColar] = useState(false);
   const [buscaPedido, setBuscaPedido] = useState(""); // Estado para o campo de busca de pedido
+  const [ordemAto, setOrdemAto] = useState<{ pedido: string } | null>(null);
 
   useEffect(() => {
     const salvo = localStorage.getItem(KEY);
@@ -193,6 +195,9 @@ function PendenciasPage() {
                     <button onClick={() => email(p)} className="flex items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-xs hover:bg-accent">
                       <Mail className="h-3.5 w-3.5 shrink-0" /> E-mail
                     </button>
+                    <button onClick={() => setOrdemAto({ pedido: p.pedido })} className="ml-1 flex items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-xs hover:bg-accent">
+                      Ordem / ATO
+                    </button>
                   </td>
                 </tr>
               );
@@ -201,6 +206,14 @@ function PendenciasPage() {
           </tbody>
         </table>
       </div>
+      {ordemAto && (
+        <ModalOrdemAto
+          lista={lista}
+          vendedores={vendedores}
+          pedidoInicial={ordemAto.pedido}
+          onFechar={() => setOrdemAto(null)}
+        />
+      )}
     </div>
   );
 }
